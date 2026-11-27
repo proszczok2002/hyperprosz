@@ -1,0 +1,598 @@
+using System.Buffers.Binary;
+using System.Text;
+using HyperProsz;
+using Microsoft.Win32;
+using static HyperProsz.UiText;
+
+internal static class Program
+{
+    private static int passed;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        try
+        {
+            if (args is ["--update-audit" or "--published-update", string previous, string candidate, string folder])
+            {
+                UpdateAudit.RunAsync(previous, candidate, folder, published: args[0] == "--published-update").GetAwaiter().GetResult();
+                return 0;
+            }
+            if (args.Contains("--quad-listen"))
+            {
+                ListenForTouch().GetAwaiter().GetResult();
+                return 0;
+            }
+            if (args.Contains("--nvda-feedback") || args.Contains("--headset-nvda") ||
+                args.Contains("--nvda-filter") || args.Contains("--nvda-default-volume"))
+            {
+                LiveFeedbackCheck.Run(headsetOnly: args.Contains("--headset-nvda"), filterOnly: args.Contains("--nvda-filter"),
+                    defaultVolume: args.Contains("--nvda-default-volume"));
+                return 0;
+            }
+            if (args.Contains("--quad-verify"))
+            {
+                VerifyQuadAsync().GetAwaiter().GetResult();
+                return 0;
+            }
+            if (args.Contains("--quad-settings"))
+            {
+                Console.WriteLine(QuadCastController.ReadAsync(CancellationToken.None).GetAwaiter().GetResult());
+                return 0;
+            }
+            ProtocolChecks();
+            NotificationChecks();
+            PreferenceChecks();
+            StartupChecks();
+            UpdateChecks();
+            ProfileChecks();
+            AccessibilityChecks();
+            if (args.Contains("--hardware"))
+                Task.Run(() => HardwareChecks(args.Contains("--verify-writes"))).GetAwaiter().GetResult();
+            Console.WriteLine($"Sprawdzenia zakończone. Wynik {passed}/{passed}.");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static void ProtocolChecks()
+    {
+        byte[] poll = CloudProtocol.Read(CloudRead.Battery);
+        Check(poll.Length == 64 && poll.AsSpan(0, 6).SequenceEqual(new byte[] { 12, 2, 3, 1, 0, 6 }),
+            "Format odczytu baterii");
+        Check(poll.Skip(6).All(value => value == 0), "Wypełnienie raportu zerami");
+        Check(CloudProtocol.IsReply(poll, CloudRead.Battery), "Nagłówek odpowiedzi baterii");
+        Check(!CloudProtocol.IsReply(poll, CloudRead.Charging) &&
+              !CloudProtocol.IsReply(poll.AsSpan(0, 5), CloudRead.Battery), "Filtrowanie obcych i uciętych raportów");
+        Check(CloudProtocol.Battery(0) == 0 && CloudProtocol.Battery(100) == 100 &&
+              CloudProtocol.Battery(101) is null && CloudProtocol.Battery(255) is null, "Granice baterii");
+        Check(CloudProtocol.Flag(0) == false && CloudProtocol.Flag(1) == true && CloudProtocol.Flag(255) is null,
+            "Trójstan odczytu przełącznika");
+        Check(CloudProtocol.Set(CloudSwitch.VoicePrompts, false)[5] == 0x0b &&
+              CloudProtocol.Set(CloudSwitch.Sidetone, true)[6] == 1 &&
+              CloudProtocol.Readback(CloudSwitch.MicrophoneMute) == CloudRead.MicrophoneMute, "Przełączniki słuchawek");
+        byte[] timer = CloudProtocol.AutoOff(1800);
+        Check(timer[5] == 0x4a && timer[6] == 7 && timer[7] == 8 &&
+              CloudProtocol.Seconds(timer) == 1800 && CloudProtocol.Seconds(CloudProtocol.AutoOff(0)) == 0,
+              "Czas 30 minut i tryb Nigdy");
+        Expect<ArgumentOutOfRangeException>(() => CloudProtocol.AutoOff(31_424), "Odrzucenie niestandardowego zapisu czasu");
+        Expect<ArgumentOutOfRangeException>(() => CloudProtocol.Set((CloudSwitch)0x99, true), "Odrzucenie obcego polecenia");
+        decimal[] gains = [-8, -2.5m, -1, 0, 0, 0.25m, 1, 2, 3, 8];
+        byte[][] bands = CloudProtocol.Equalizer(gains);
+        Check(bands.Length == 10 && bands.Select((report, index) =>
+            report.Length == 64 && report[5] == 0x5f && report[6] == index &&
+            BinaryPrimitives.ReadInt16BigEndian(report.AsSpan(7)) == gains[index] * 100 &&
+            report[9] == (index == 9 ? 1 : 0)).All(value => value), "Kolejność, znak i zatwierdzenie 10 pasm EQ");
+        Expect<ArgumentException>(() => CloudProtocol.Equalizer([1, 2]), "Odrzucenie niepełnego profilu");
+        gains[0] = -8.01m;
+        Expect<ArgumentOutOfRangeException>(() => CloudProtocol.Equalizer(gains), "Odrzucenie pasma poza zakresem");
+        Check(QuadCast.ParseMute([0x77, 6, 1]) == true && QuadCast.ParseMute([0x77, 6, 0]) == false &&
+              QuadCast.ParseMute([0x77, 6, 2]) is null && QuadCast.ParseMute([0x77, 5, 1]) is null &&
+              QuadCast.ParseMute([0x77, 6]) is null, "Odczyt zdarzenia dotyku QuadCast 2");
+        Check(WindowsAudio.Matches("Mikrofon (HyperX QuadCast 2)", WindowsAudio.QuadCastName) &&
+             !WindowsAudio.Matches("Mikrofon (HyperX QuadCast 2 S)", WindowsAudio.QuadCastName) &&
+             !WindowsAudio.Matches("Głośniki (HyperX Cloud III Wireless)", WindowsAudio.CloudName),
+             "Dokładne dopasowanie urządzeń audio");
+    }
+
+    private static void NotificationChecks()
+    {
+        Check(CloudProtocol.ParseEvent([0x0d, 2, 3, 0, 3, 1]) == new HardwareUpdate(HardwareSignal.HeadsetMicrophone, 1) &&
+            CloudProtocol.ParseEvent([0x0d, 2, 3, 0, 5, 0]) == new HardwareUpdate(HardwareSignal.HeadsetSidetone, 0) &&
+            CloudProtocol.ParseEvent([0x0d, 2, 3, 0, 1, 85]) is null, "Znane zdarzenia słuchawek i cisza przy zwykłym odczycie baterii");
+        Check(QuadCast.ParseEvent([0x77, 0x05, 2]) == new HardwareUpdate(HardwareSignal.QuadCastPattern, 2) &&
+            QuadCast.ParseEvent([0x77, 0x06, 1]) == new HardwareUpdate(HardwareSignal.QuadCastTouchMute, 1) &&
+            QuadCast.ParseEvent([0x77, 0x05, 4]) is null, "Raporty charakterystyki i wyciszenia QuadCast 2");
+        Check(QuadCastController.ReadValue([0x77, 0x85, 2], 0x85) == 2 &&
+            QuadCastController.ReadValue([0, 0x77, 0x88, 85], 0x85) is null, "Filtrowanie odpowiedzi QuadCast 2 według polecenia");
+
+        var notes = new HardwareNotifications();
+        notes.Accept(new(HardwareSignal.QuadCastInput, 85, false), 0);
+        Check(!notes.HasPending, "Stan początkowy bez komunikatu");
+        notes.Accept(new(HardwareSignal.QuadCastInput, 84), 100);
+        notes.Accept(new(HardwareSignal.QuadCastInput, 83), 200);
+        notes.Accept(new(HardwareSignal.QuadCastInput, 83), 230);
+        notes.Accept(new(HardwareSignal.QuadCastTouchMute, 1), 240);
+        Check(notes.TakeReady(240).Select(message => message.Text).SequenceEqual(["QuadCast 2. Mikrofon wyciszony sprzętowo."]),
+            "Natychmiastowe wyciszenie nie czeka na poziom");
+        Check(notes.TakeReady(519).Length == 0 && notes.TakeReady(520).Select(message => message.Text)
+            .SequenceEqual(["Poziom mikrofonu QuadCast 2. 83 procent."]), "Jedna końcowa wartość po szybkiej zmianie");
+        notes.Accept(new(HardwareSignal.QuadCastPattern, 2), 600);
+        notes.Accept(new(HardwareSignal.QuadCastPattern, 2), 610);
+        Check(notes.TakeReady(610).Select(message => message.Text).SequenceEqual(["Charakterystyka QuadCast 2. Stereo."]),
+            "Jedna nazwana charakterystyka po jednakowych raportach");
+        notes.Accept(new(HardwareSignal.QuadCastInput, 81), 800);
+        notes.Accept(new(HardwareSignal.QuadCastInput, 81, false), 830);
+        Check(!notes.HasPending, "Własny zapis Windows nie dubluje komunikatu");
+    }
+
+    private static void PreferenceChecks()
+    {
+        HardwareMessage[] batch =
+        [
+            HardwareNotifications.Describe(HardwareSignal.HeadsetVolume, 34),
+            HardwareNotifications.Describe(HardwareSignal.HeadsetSidetone, 1),
+            HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, 2),
+            HardwareNotifications.Describe(HardwareSignal.QuadCastInput, 85)
+        ];
+        var preferences = new AnnouncementPreferences(excluded: [HardwareSignal.HeadsetSidetone, HardwareSignal.QuadCastInput]);
+        const string expected = "Głośność słuchawek. 34 procent. Charakterystyka QuadCast 2. Stereo.";
+        Check(preferences.SelectText(batch) == expected, "Osobne filtrowanie podsłuchu i poziomu QuadCast 2");
+        Check(preferences.WithEnabled(false).SelectText(batch) == "", "Wyłączenie globalne zatrzymuje automatyczną mowę");
+
+        Check(!new AnnouncementPreferences().Includes(HardwareSignal.HeadsetVolume) &&
+              new AnnouncementPreferences().Includes(HardwareSignal.HeadsetInput) &&
+              new AnnouncementPreferences().Includes(HardwareSignal.QuadCastInput),
+              "Domyślnie cicha tylko głośność odtwarzania słuchawek");
+
+        string directory = Path.Combine(AppContext.BaseDirectory, $"portable-check-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "config.ini");
+        string legacy = Path.Combine(directory, "komunikaty.json");
+        try
+        {
+            var defaults = AppSettings.LoadOrCreate(path);
+            Check(File.Exists(path) && defaults.Language == UiLanguage.Polish && defaults.Theme == AppTheme.Dark &&
+                  !defaults.StartWithWindows && defaults.SpeakTrayStatus, "Pierwsze uruchomienie tworzy przenośny config.ini");
+            Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
+                  !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
+            var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
+            var selected = new AppSettings
+            {
+                Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true, SpeakTrayStatus = false,
+                AutomaticUpdates = false, UpdateIntervalDays = 30, LastUpdateCheck = lastUpdate,
+                Announcements = preferences.WithEnabled(false)
+            };
+            selected.Save(path);
+            var saved = AppSettings.LoadOrCreate(path);
+            Check(saved.Language == UiLanguage.English && saved.Theme == AppTheme.Light &&
+                  saved.StartWithWindows && !saved.SpeakTrayStatus, "Ponowny odczyt języka, motywu, autostartu i odczytu zasobnika");
+            Check(!saved.AutomaticUpdates && saved.UpdateIntervalDays == 30 && saved.LastUpdateCheck == lastUpdate,
+                "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
+            Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
+                "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
+            File.Delete(path);
+            File.WriteAllText(legacy, """{"Enabled":false,"Excluded":["HeadsetSidetone","QuadCastInput","Unknown"]}""");
+            var migrated = AppSettings.LoadOrCreate(path, legacy).Announcements;
+            Check(!migrated.Enabled && !migrated.Includes(HardwareSignal.HeadsetVolume) &&
+                  !migrated.Includes(HardwareSignal.HeadsetSidetone) && !migrated.Includes(HardwareSignal.QuadCastInput) &&
+                  migrated.Includes(HardwareSignal.QuadCastPattern) && File.Exists(legacy),
+                  "Migracja dawnych wyborów, wyłączenie głośności i zachowany plik źródłowy");
+            File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
+            var partial = AppSettings.LoadOrCreate(path, legacy);
+            Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled &&
+                  partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput),
+                  "Wielkość liter, brakujące pola i pierwszeństwo istniejącego config.ini");
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(legacy);
+            Directory.Delete(directory);
+        }
+
+        Check(CloudHeadset.WindowsInputUnmuteProblem(new(0x06be, true, MicrophoneMuted: true)) is not null &&
+            CloudHeadset.WindowsInputUnmuteProblem(new(0x06be, true, MicrophoneMuted: null)) is not null &&
+            CloudHeadset.WindowsInputUnmuteProblem(new(0x06be, true, MicrophoneMuted: false)) is null,
+            "Odciszenie Windows sprawdza niezależny stan sprzętowy słuchawek");
+    }
+
+    private static void StartupChecks()
+    {
+        string executable = Path.Combine(AppContext.BaseDirectory, "portable app", "hyperprosz.exe");
+        string other = Path.Combine(AppContext.BaseDirectory, "other app", "hyperprosz.exe");
+        string command = WindowsStartup.Command(executable);
+        Check(command == $"\"{executable}\" --startup", "Autostart cytuje pełną ścieżkę ze spacjami");
+        string path = $@"Software\HyperProsz.Checks-{Guid.NewGuid():N}";
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(path);
+            WindowsStartup.Save(key, executable, enabled: true, () =>
+                Check((string?)key.GetValue(WindowsStartup.EntryName) == command, "Włączenie opcjonalnego startu w zasobniku"));
+            Expect<IOException>(() => WindowsStartup.Save(key, other, true, () => throw new IOException("Test")), "Błąd zapisu INI");
+            Check((string?)key.GetValue(WindowsStartup.EntryName) == command, "Błąd zapisu ustawień przywraca wcześniejszy autostart");
+            WindowsStartup.Save(key, other, enabled: false, () => { });
+            Check((string?)key.GetValue(WindowsStartup.EntryName) == command, "Wyłączenie w innej kopii nie usuwa wpisu tej kopii");
+            WindowsStartup.Save(key, executable, enabled: false, () => { });
+            Check(key.GetValue(WindowsStartup.EntryName) is null, "Wyłączenie autostartu usuwa własny wpis");
+        }
+        finally { Registry.CurrentUser.DeleteSubKey(path, throwOnMissingSubKey: false); }
+    }
+
+    private static void UpdateChecks()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var before = new Version(0, 9, 0, 0);
+        var current = new Version(1, 0, 0, 0);
+        byte[] metadata = UpdateAudit.Metadata("v1.0", 1234, hash);
+        var release = UpdateService.ParseRelease(metadata, before)!;
+        Check(release.Version == current && release.Sha256 == hash, "Stabilny tag v1.0 i suma SHA-256 z GitHuba");
+        Check(UpdateService.ParseRelease(metadata, current) is null &&
+            UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0.0", 1234, hash), current) is null &&
+            UpdateService.ParseRelease(metadata, new Version(1, 1, 0, 0)) is null, "Brak powtórnej propozycji i cofania wersji");
+        Check(UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0.1", 1234, hash), current)?.Version ==
+            new Version(1, 0, 1, 0), "Następne wydanie poprawkowe ma pierwszeństwo");
+        Expect<InvalidDataException>(() => UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0", 1234, hash, prerelease: true), before),
+            "Odrzucenie wersji beta");
+        Expect<InvalidDataException>(() => UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0", 1234, new string('?', 64)), before),
+            "Odrzucenie błędnej sumy w opisie");
+        Expect<InvalidDataException>(() => UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0", 1234, hash, "https://example.org/hyperprosz.exe"), before),
+            "Odrzucenie adresu spoza repozytorium");
+        var now = DateTimeOffset.UtcNow;
+        var weekly = new AppSettings { UpdateIntervalDays = 7, LastUpdateCheck = now.AddDays(-2) };
+        Check(new AppSettings().ShouldCheckForUpdates(now) && !weekly.ShouldCheckForUpdates(now) &&
+            weekly.ShouldCheckForUpdates(now.AddDays(5)) &&
+            !(weekly with { AutomaticUpdates = false }).ShouldCheckForUpdates(now.AddDays(20)),
+            "Każdy start, interwał i możliwość wyłączenia automatycznych prób");
+        Check(release.NotesFor(false) == "• Nowy zasobnik" && release.NotesFor(true) == "• New notification area",
+            "Polski i angielski opis zmian z tego samego wydania");
+    }
+
+    private static void ProfileChecks()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, $"profile-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            decimal[] expected = [0, 2.5m, -0.75m, 1, 2, 3, 4, -5, 6, -8];
+            EqualizerProfile.Save(path, expected);
+            Check(EqualizerProfile.Read(path).Gains.SequenceEqual(expected), "Zapis i odczyt profilu EQ");
+            EqualizerProfile.Save(path, new decimal[10]);
+            Check(EqualizerProfile.Read(path).Gains.All(value => value == 0), "Zastąpienie wcześniejszego profilu");
+            File.WriteAllText(path, """{"Version":2,"Gains":[0,0,0,0,0,0,0,0,0,0]}""");
+            Expect<InvalidDataException>(() => EqualizerProfile.Read(path), "Odrzucenie obcego formatu profilu");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static void AccessibilityChecks()
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        CheckInterface(UiLanguage.Polish);
+        CheckInterface(UiLanguage.English);
+        SetLanguage(UiLanguage.Polish);
+        AppAppearance.ConfigureNative(AppTheme.Light);
+        using var light = new SettingsDialog(new AppSettings { Theme = AppTheme.Light });
+        Check(light.BackColor == SystemColors.Control && light.ForeColor == SystemColors.ControlText,
+            "Jasny motyw korzysta z kolorów Windows");
+    }
+
+    private static void CheckInterface(UiLanguage language)
+    {
+        SetLanguage(language);
+        AppAppearance.ConfigureNative(AppTheme.Dark);
+        string lang = language == UiLanguage.Polish ? "PL" : "EN";
+        using var form = new MainForm(startHardware: false);
+        form.CreateControl();
+        Check(form.Text == ProductInfo.Caption && form.AccessibilityObject.Name == ProductInfo.Caption &&
+            form.TrayTooltip().StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
+            form.TrayStatus(hover: true).StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
+            form.Icon?.Handle == ProductInfo.ApplicationIcon.Handle,
+            $"Wersja w nazwie okna, tooltipie i mowie zasobnika oraz wspólna ikona, {lang}");
+        var complete = Descendants(form).ToArray();
+        var tabs = complete.OfType<TabControl>().Single();
+        Check(tabs.AccessibleName == T("Sekcje hyperprosz", "hyperprosz sections") && tabs.TabPages.Cast<TabPage>()
+            .Select(page => page.Text).SequenceEqual([T("Słuchawki", "Headset"), T("Korektor", "Equalizer"), "QuadCast 2"]),
+            $"Trzy nazwane zakładki w języku {lang}");
+        Check(form.BackColor == (SystemInformation.HighContrast ? SystemColors.Control : AppAppearance.DarkSurface) &&
+            form.ForeColor == (SystemInformation.HighContrast ? SystemColors.ControlText : AppAppearance.DarkText),
+            $"Paleta XMLatora i poszanowanie wysokiego kontrastu, {lang}");
+        var namedInputs = complete.Where(control => control is Button or CheckBox or ComboBox or NumericUpDown or TextBox).ToArray();
+        foreach (var control in namedInputs)
+        {
+            if (string.IsNullOrWhiteSpace(control.AccessibilityObject.Name) || !control.TabStop)
+                throw new InvalidOperationException($"Brak dostępnej nazwy lub miejsca w obiegu Tab. Typ {control.GetType().Name}, tekst {control.Text}.");
+        }
+        Check(namedInputs.Length >= 30, $"Nazwy dostępności i TabStop dla {namedInputs.Length} pól, {lang}");
+        Check(complete.OfType<TextBox>().All(box => box.ReadOnly), "Odczyty statusu mają pole tekstowe tylko do odczytu");
+
+        var common = form.MainMenuStrip!.Items.Cast<ToolStripItem>().Select(item => item.Text)
+            .Concat(complete.OfType<Button>().Where(button => !IsInTab(button)).Select(button => button.Text));
+        foreach (TabPage page in tabs.TabPages)
+        {
+            var pageControls = Descendants(page).ToArray();
+            var mnemonics = common.Concat(pageControls.Where(control => control is Label or Button or CheckBox)
+                    .Select(control => control.Text)).Select(Mnemonic).Where(value => value != '\0').ToArray();
+            Check(mnemonics.Distinct().Count() == mnemonics.Length, $"Brak kolizji klawiszy Alt w karcie {page.Text}");
+            Check(pageControls.GroupBy(control => control.Parent)
+                .All(group => group.Where(IsTabInput).Select(control => control.TabIndex).Distinct().Count()
+                    == group.Count(IsTabInput)), $"Kolejność Tab w karcie {page.Text}");
+        }
+        var shortcuts = form.MainMenuStrip.Items.OfType<ToolStripMenuItem>()
+            .SelectMany(item => item.DropDownItems.OfType<ToolStripMenuItem>()).Select(item => item.ShortcutKeys).ToArray();
+        Check(shortcuts.Contains(Keys.F5) && shortcuts.Contains(Keys.F1) && shortcuts.Contains(Keys.F7) &&
+              shortcuts.Contains(Keys.Control | Keys.O), "Skróty F5, F7, F1 i Ctrl+O w menu");
+
+        var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj ustawienia słuchawek", "Apply headset settings"));
+        var battery = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Stan słuchawek", "Headset status"));
+        var time = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Wyłącz po bezczynności", "Power off when idle"));
+        Check(!apply.Enabled && battery.Text.Contains(T("Podłącz odbiornik", "Connect the Cloud")), "Tryb bez odbiornika");
+        form.DisplayCloud(new(0x06be, false));
+        Check(!apply.Enabled && battery.Text.Contains(T("Włącz słuchawki", "Turn on the headset")), "Odbiornik bez aktywnego połączenia");
+        form.DisplayCloud(new(0x06be, true, 83, 1, true, false, true, 1800));
+        Check(apply.Enabled && battery.Text.Contains("83%") && battery.Text.Contains(T("Ładowanie", "Charging")) &&
+            time.Text == T("30 minut", "30 minutes"), "Stan połączonych słuchawek i dostępność zapisu");
+        Check(complete.OfType<NumericUpDown>().Count(box => box.AccessibleName?.StartsWith(T("Pasmo ", "Band ")) == true &&
+            box.Minimum == -8 && box.Maximum == 8 && box.DecimalPlaces == 2) == 10, "Dziesięć nazwanych pól korektora");
+        var touch = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Wyciszenie sprzętowe QuadCast 2", "QuadCast 2 hardware mute"));
+        form.DisplayQuadCastMute(true);
+        Check(touch.Text.Contains(T("włączone", "muted on the device")), "Czytelny stan fizycznego wyciszenia");
+        form.DisplayQuadCastMute(null);
+        Check(touch.Text.Contains(T("Czekam na sygnał", "Waiting for a signal")), "Czytelny brak odczytu fizycznego wyciszenia");
+        var patterns = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Charakterystyka kierunkowa", "Polar pattern"));
+        Check(patterns.Items.Cast<object>().Select(item => item.ToString()).SequenceEqual(
+            [T("Kardioidalna", "Cardioid"), T("Dookólna", "Omnidirectional"), "Stereo", T("Dwukierunkowa", "Bidirectional")]),
+            $"Cztery nazwane opcje kierunkowości, {lang}");
+        Check(form.MainMenuStrip.Items.OfType<ToolStripMenuItem>().Any(item => item.Text == "N&VDA"),
+            "Dostępne klawiaturą menu NVDA");
+
+        Check(complete.OfType<Button>().Any(button => button.AccessibleName == T("Ustawienia…", "Settings…")),
+            $"Przycisk Ustawienia w obiegu Tab, {lang}");
+        var supportButton = complete.OfType<Button>()
+            .Single(button => button.AccessibleName == T("Wsparcie i kontakt…", "Support and contact…"));
+        using var support = new SupportDialog(AppTheme.Dark);
+        var links = Descendants(support).OfType<Button>().ToArray();
+        Check(supportButton.TabStop && supportButton.TabIndex == 2 &&
+            links.Select(button => button.AccessibilityObject.Name).SequenceEqual([
+                T("Wesprzyj przez PayPal", "Support via PayPal"), T("Wesprzyj przez Revolut", "Support via Revolut"),
+                T("Projekt na GitHubie", "Project on GitHub"), T("Strona autora", "Author’s website"), T("Zamknij", "Close")]) &&
+            links.All(HasAccessibleName) && links.Select(button => button.TabIndex).SequenceEqual(Enumerable.Range(0, 5)) &&
+            support.ActiveControl == links[0] && support.CancelButton == links[^1],
+            $"Wsparcie i kontakt jak w XMLatorze. Nazwy, Tab, fokus i Escape, {lang}");
+        using var settings = new SettingsDialog(new AppSettings
+        {
+            Announcements = new(excluded: [HardwareSignal.HeadsetVolume, HardwareSignal.QuadCastPattern])
+        }, checkUpdate: _ => Task.FromResult<ReleaseUpdate?>(null));
+        settings.CreateControl();
+        var settingsTabs = Descendants(settings).OfType<TabControl>().Single();
+        var pages = settingsTabs.TabPages.Cast<TabPage>().ToArray();
+        Check(pages.Select(item => item.Text).SequenceEqual([T("Ogólne", "General"), T("Słuchawki Cloud III S", "Cloud III S headset"),
+            T("Mikrofon QuadCast 2", "QuadCast 2 microphone")]), $"Karta ogólna i dwie karty komunikatów, {lang}");
+        var general = pages[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.Cast<Control>()
+            .Where(control => control is ComboBox or CheckBox).ToArray();
+        var updates = Descendants(pages[0]).OfType<GroupBox>().Single();
+        var updateControls = Descendants(updates).Where(control => control is CheckBox or ComboBox or Button).ToArray();
+        Check(updates.AccessibilityObject.Name == T("Aktualizacje", "Updates") &&
+            updateControls.Length == 3 && updateControls.All(HasAccessibleName) &&
+            updateControls.Select(control => control.TabIndex).SequenceEqual([0, 2, 3]),
+            $"Nazwy dostępności i Tab dla ustawień aktualizacji, {lang}");
+        var interval = updateControls.OfType<ComboBox>().Single();
+        Check(interval.Items.Cast<string>().SequenceEqual([T("Przy każdym uruchomieniu", "At every startup"),
+            T("Raz dziennie", "Daily"), T("Raz w tygodniu", "Weekly"), T("Co 30 dni", "Every 30 days")]) &&
+            interval.Enabled && interval.SelectedIndex == 0, $"Częstotliwość i domyślne sprawdzanie, {lang}");
+        interval.SelectedIndex = 2;
+        updateControls.OfType<CheckBox>().Single().Checked = false;
+        Check(!interval.Enabled && !settings.Selection.AutomaticUpdates && settings.Selection.UpdateIntervalDays == 7,
+            $"Przełącznik automatyczny zachowuje wybraną częstotliwość, {lang}");
+        var offer = MainForm.CreateUpdateOffer(new ReleaseUpdate(new(1, 1, 0, 0),
+            new(UpdateService.Repository), 1, "", UpdateAudit.Notes), out var yes);
+        Check(offer.Heading!.Contains("hyperprosz 1.1", StringComparison.Ordinal) &&
+            offer.Text!.Contains(T("Nowy zasobnik", "New notification area"), StringComparison.Ordinal) &&
+            yes.Text == T("&Tak", "&Yes") && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
+            $"Dialog z wersją, opisem zmian i dostępnym wyborem Tak/Nie, {lang}");
+        Check(general.Length == 5 && general.All(HasAccessibleName) &&
+            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6]),
+            $"Nazwy i kolejność Tab języka, motywu, autostartu, mowy i zasobnika, {lang}");
+        var choices = general.OfType<ComboBox>().ToArray();
+        Check(choices[0].Items.Cast<string>().SequenceEqual(["Polski", "English", T("Język Windows", "Windows language")]) &&
+            choices[1].Items.Cast<string>().SequenceEqual([T("Ciemny", "Dark"), T("Jasny", "Light"), T("Systemowy", "System")]),
+            $"Dostępne warianty języka i motywu, {lang}");
+        choices[0].SelectedIndex = (int)UiLanguage.English;
+        choices[1].SelectedIndex = (int)AppTheme.System;
+        var generalChecks = general.OfType<CheckBox>().ToArray();
+        generalChecks[0].Checked = true;
+        generalChecks[2].Checked = false;
+        var options = pages.Skip(1).SelectMany(Descendants).OfType<CheckBox>().ToArray();
+        Check(options.Length == Enum.GetValues<HardwareSignal>().Length && options.All(HasAccessibleName),
+            $"{options.Length} osobno nazwanych pól komunikatów, {lang}");
+        Check(pages.Skip(1).All(page => Descendants(page).OfType<CheckBox>().Select(box => box.TabIndex)
+            .SequenceEqual(Enumerable.Range(0, Descendants(page).OfType<CheckBox>().Count()))),
+            $"Kolejność Tab w obu kartach ustawień komunikatów, {lang}");
+        var volume = options.Single(box => box.Text == T("Głośność słuchawek", "Headset playback volume"));
+        Check(!volume.Checked, $"Domyślnie wyłączony komunikat głośności na karcie słuchawek, {lang}");
+        volume.Checked = true;
+        options.Single(item => item.Text == T("Charakterystyka kierunkowa", "Polar pattern")).Checked = true;
+        options.Single(item => item.Text == T("Podsłuch mikrofonu", "Microphone sidetone")).Checked = false;
+        var selection = settings.Selection;
+        Check(selection.Language == UiLanguage.English && selection.Theme == AppTheme.System && selection.StartWithWindows &&
+            !selection.SpeakTrayStatus, $"Osobne zmiany w karcie ogólnej, {lang}");
+        Check(selection.Announcements.Includes(HardwareSignal.HeadsetVolume) &&
+            selection.Announcements.Includes(HardwareSignal.QuadCastPattern) &&
+            !selection.Announcements.Includes(HardwareSignal.HeadsetSidetone), $"Niezależna zmiana wyborów NVDA, {lang}");
+        Check(settings.AcceptButton is Button { DialogResult: DialogResult.OK } &&
+            settings.CancelButton is Button { DialogResult: DialogResult.Cancel }, $"Zapis i anulowanie z klawiatury, {lang}");
+
+        static bool HasAccessibleName(Control control) => control.TabStop && !string.IsNullOrWhiteSpace(control.AccessibilityObject.Name);
+    }
+
+    private static async Task HardwareChecks(bool writes)
+    {
+        foreach (var item in HidDevices.Find(0x06be, 0x02cc, 0x07b4, 0x09af))
+            Console.WriteLine($"03F0:{item.ProductId:X4} rev={item.Revision:X4} usage={item.UsagePage:X4}:{item.Usage:X4} input={item.InputLength} output={item.OutputLength}");
+
+        using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(24));
+        var state = await CloudHeadset.ReadAsync(timeLimit.Token);
+        Check(state.Linked == true && state.Battery is >= 0 and <= 100,
+            $"Odczyt USB słuchawek 03F0:{state.Receiver:X4}, bateria {state.Battery}%, ładowanie {state.Charging}");
+        Check(state.MicrophoneMuted is not null && state.Sidetone is not null && state.VoicePrompts is not null &&
+            state.AutoOff is not null, $"Odczyt HID: wyciszenie={state.MicrophoneMuted}, podsłuch={state.Sidetone}, komunikaty={state.VoicePrompts}, czas={state.AutoOff} s");
+        var headsetAudio = WindowsAudio.Read(WindowsAudio.CloudName);
+        var quadAudio = WindowsAudio.Read(WindowsAudio.QuadCastName);
+        Check(headsetAudio.Playback is not null && headsetAudio.Capture is not null,
+            $"Core Audio słuchawek: odtwarzanie {headsetAudio.Playback?.Percent}%, wejście {headsetAudio.Capture?.Percent}%");
+        Check(quadAudio.Capture is not null, $"Core Audio QuadCast 2: wejście {quadAudio.Capture?.Percent}%");
+        HidCollection? quad = QuadCast.FindMicrophone();
+        Check(quad is not null, "Odbiornik zdarzeń dotyku QuadCast 2");
+        using (var handle = quad!.Open(FileAccess.Read))
+            Check(handle.CanRead && !handle.CanWrite, "Otwarcie HID QuadCast 2 tylko do odczytu");
+
+        if (!writes)
+            return;
+
+        int original = state.AutoOff!.Value;
+        if (original is 600 or 1200 or 1800)
+        {
+            try
+            {
+                await CloudHeadset.SetAutoOffAsync(0, timeLimit.Token);
+                Check(true, "Na słuchawkach potwierdzono czas Nigdy (0 s)");
+            }
+            finally
+            {
+                using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                await CloudHeadset.SetAutoOffAsync(original, restore.Token);
+                Check(true, $"Przywrócono wcześniejszy czas {original} s z odczytem");
+            }
+        }
+
+        await CloudHeadset.SetSwitchAsync(CloudSwitch.MicrophoneMute, state.MicrophoneMuted!.Value, timeLimit.Token);
+        Check(true, "Ponowny zapis i odczyt aktualnego wyciszenia sprzętowego");
+        await CloudHeadset.SetSwitchAsync(CloudSwitch.Sidetone, state.Sidetone!.Value, timeLimit.Token);
+        Check(true, "Ponowny zapis i odczyt aktualnego podsłuchu");
+        await CloudHeadset.SetSwitchAsync(CloudSwitch.VoicePrompts, state.VoicePrompts!.Value, timeLimit.Token);
+        Check(true, "Ponowny zapis i odczyt aktualnych komunikatów");
+        VerifyVolume(headsetAudio.Playback!, "odtwarzania Cloud III S");
+        VerifyVolume(headsetAudio.Capture!, "wejścia Cloud III S");
+        VerifyVolume(quadAudio.Capture!, "wejścia QuadCast 2");
+    }
+
+    private static void VerifyVolume(EndpointState original, string label)
+    {
+        float target = Math.Max(0, original.Scalar - 0.02f);
+        if (target == original.Scalar)
+            return;
+        try
+        {
+            var changed = WindowsAudio.Change(original, target, original.Muted);
+            Check(changed.Scalar < original.Scalar && changed.Muted == original.Muted,
+                $"Core Audio, odwracalny zapis poziomu {label}");
+        }
+        finally
+        {
+            var restored = WindowsAudio.Change(original with { Scalar = target }, original.Scalar, original.Muted);
+            Check(Math.Abs(restored.Scalar - original.Scalar) < 0.0001,
+                $"Core Audio, przywrócenie dokładnego poziomu {label}");
+        }
+    }
+
+    private static async Task VerifyQuadAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        var original = await QuadCastController.ReadAsync(deadline.Token);
+        Check(original is { Pattern: not null, Muted: not null, Gain: not null }, $"Stan QuadCast 2 przed próbą, {original}");
+        var endpoint = WindowsAudio.Read(WindowsAudio.QuadCastName).Capture!;
+        float testLevel = Math.Max(0, (endpoint.Percent - 2) / 100f);
+        try
+        {
+            var changed = WindowsAudio.Change(endpoint, testLevel, endpoint.Muted);
+            var current = await QuadCastController.ReadAsync(deadline.Token);
+            Check(current.Gain == changed.Percent, $"Windows i wzmocnienie sprzętowe USB zgadzają się, {changed.Percent}%");
+        }
+        finally
+        {
+            var restored = WindowsAudio.Change(endpoint with { Scalar = testLevel }, endpoint.Scalar, endpoint.Muted);
+            Check(Math.Abs(restored.Scalar - endpoint.Scalar) < 0.0001, "Przywrócono dokładny poziom wejścia QuadCast 2");
+        }
+
+        try
+        {
+            foreach (var pattern in Enum.GetValues<QuadPolarPattern>())
+            {
+                var readback = await QuadCastController.ChangeAsync(pattern, null, deadline.Token);
+                Check(readback.Pattern == pattern, $"Zapis i odczyt charakterystyki {QuadCastController.Label(pattern)}");
+            }
+            const bool mute = true;
+            var currentMute = await QuadCastController.ChangeAsync(null, mute, deadline.Token);
+            Check(currentMute.Muted == mute, $"Odczyt wsteczny sprzętowego wyciszenia QuadCast 2 {mute}");
+        }
+        finally
+        {
+            using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            var restored = await QuadCastController.ChangeAsync(original.Pattern, original.Muted, recovery.Token);
+            Check(restored == original,
+                $"Przywrócono ustawienia sprzętowe QuadCast 2, {restored}");
+        }
+    }
+
+    private static async Task ListenForTouch()
+    {
+        using var timeLimit = new CancellationTokenSource(TimeSpan.FromSeconds(55));
+        Console.WriteLine("Nasłuch dotyku QuadCast 2 przez maksymalnie 55 sekund.");
+        await QuadCast.ListenAsync(change =>
+        {
+            if (change.Signal == HardwareSignal.QuadCastTouchMute)
+                Console.WriteLine($"HID QuadCast 2, wyciszenie dotykiem = {change.Value == 1}.");
+        }, timeLimit.Token);
+    }
+
+    private static char Mnemonic(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return '\0';
+        int index = text.IndexOf('&');
+        return index >= 0 && index + 1 < text.Length ? char.ToUpperInvariant(text[index + 1]) : '\0';
+    }
+
+    private static bool IsTabInput(Control control) =>
+        control.TabStop && control is Button or CheckBox or ComboBox or NumericUpDown or TextBox;
+
+    private static bool IsInTab(Control control)
+    {
+        for (Control? parent = control.Parent; parent is not null; parent = parent.Parent)
+            if (parent is TabPage)
+                return true;
+        return false;
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            yield return child;
+            if (child is not NumericUpDown)
+                foreach (Control nested in Descendants(child))
+                    yield return nested;
+        }
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition)
+            throw new InvalidOperationException(name);
+        passed++;
+        Console.WriteLine($"OK  {name}");
+    }
+
+    private static void Expect<T>(Action action, string name) where T : Exception
+    {
+        try { action(); }
+        catch (T) { Check(true, name); return; }
+        Check(false, name);
+    }
+}

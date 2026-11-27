@@ -1,0 +1,265 @@
+namespace HyperProsz;
+
+internal sealed partial class MainForm
+{
+    private readonly HardwareNotifications hardwareNotifications = new();
+    private readonly System.Windows.Forms.Timer hardwareTimer = new() { Interval = 60 };
+    private readonly PrismSpeech speaker = new();
+    private readonly SemaphoreSlim speechTurn = new(1);
+    private readonly ToolStripMenuItem automaticSpeech = new(T("Czytaj zmiany &sprzętu", "Read &device changes"))
+        { CheckOnClick = true };
+
+    private readonly CheckBox quadMute = Check(T("Wycisz &sprzętowo mikrofon", "Hardware &mute for microphone"));
+    private readonly ComboBox quadPattern = Choices();
+    private readonly Button applyQuad = Push(T("Zastosuj ustawienia &QuadCast 2", "Apply &QuadCast 2 settings"));
+    private QuadSettings quad = new();
+    private bool writingQuad;
+    private bool writingHeadset;
+    internal string LastHardwareMessage { get; private set; } = T("Brak ostatnich zmian sprzętu.", "No recent device changes.");
+    internal int? LastHardwareSpeechStatus { get; private set; }
+
+    private ToolStripMenuItem CreateNvdaMenu()
+    {
+        var menu = new ToolStripMenuItem("N&VDA");
+        automaticSpeech.Checked = announcementPreferences.Enabled;
+        automaticSpeech.Click += (_, _) => SaveSpeechToggle();
+        menu.DropDownItems.Add(automaticSpeech);
+        menu.DropDownItems.Add(CreateMenuItem(T("&Ustawienia komunikatów…", "&Announcement settings…"), Keys.None,
+            () => ShowSettingsAsync(notifications: true)));
+        menu.DropDownItems.Add(CreateMenuItem(T("&Próba komunikatu w NVDA", "&Test NVDA speech"), Keys.None, TestSpeechAsync));
+        menu.DropDownItems.Add(CreateMenuItem(T("&Ostatnia zmiana sprzętu", "&Last device change"), Keys.F7, () =>
+        {
+            Report(LastHardwareMessage);
+            return Task.CompletedTask;
+        }));
+        return menu;
+    }
+
+    private void BuildQuadSettings(TableLayoutPanel page)
+    {
+        var grid = Group(page, T("Ustawienia sprzętowe QuadCast 2", "QuadCast 2 hardware settings"));
+        foreach (var pattern in Enum.GetValues<QuadPolarPattern>())
+            quadPattern.Items.Add(new PatternOption(pattern));
+        AddField(grid, T("&Charakterystyka kierunkowa", "&Polar pattern"), quadPattern);
+        Add(grid, quadMute);
+        Add(grid, applyQuad);
+        applyQuad.Click += async (_, _) => await ApplyQuadAsync();
+        DisplayQuadSettings(new(), preserveEdits: false);
+    }
+
+    private void DisplayQuadSettings(QuadSettings state, bool preserveEdits)
+    {
+        bool changingPattern = preserveEdits && quadPattern.SelectedItem is PatternOption selection
+            && selection.Pattern != quad.Pattern;
+        bool changingMute = preserveEdits && quad.Muted is bool old && quadMute.Checked != old;
+        quad = state;
+        if (!changingPattern || state.Pattern is null)
+            quadPattern.SelectedIndex = state.Pattern is { } pattern ? (int)pattern : -1;
+        if (!changingMute || state.Muted is null)
+            SetCheck(quadMute, state.Muted);
+
+        quadPattern.Enabled = state.Pattern is not null;
+        applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
+        DisplayQuadCastMute(state.Muted);
+        UpdateTrayTooltip();
+    }
+
+    private Task ApplyQuadAsync()
+    {
+        QuadPolarPattern? pattern = quadPattern.SelectedItem is PatternOption chosen && chosen.Pattern != quad.Pattern
+            ? chosen.Pattern : null;
+        bool? mute = quad.Muted is bool initial && quadMute.Checked != initial ? quadMute.Checked : null;
+        if (pattern is null && mute is null)
+        {
+            Report(T("Brak zmian do zapisania.", "No changes to save."));
+            return Task.CompletedTask;
+        }
+
+        return WorkAsync(T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings."), async () =>
+        {
+            writingQuad = true;
+            try
+            {
+                var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token));
+                DisplayQuadSettings(state, preserveEdits: false);
+                UpdateQuadAnnouncements(state, announce: false);
+                var changes = new List<HardwareMessage>();
+                if (state.Pattern is { } current && pattern is not null)
+                    changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)current));
+                if (mute is not null)
+                    changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, state.Muted == true ? 1 : 0));
+                ReportDeviceChanges(changes);
+            }
+            catch (Exception error) when (DeviceError(error))
+            {
+                var errors = new List<string> { error.Message };
+                DisplayQuadSettings(await TryReadAsync(() => QuadCastController.ReadAsync(closing.Token), errors, new QuadSettings()),
+                    preserveEdits: false);
+                Report(string.Join(" ", errors), error: true);
+            }
+            finally { writingQuad = false; }
+        });
+    }
+
+    private void StartMonitoring(CancellationToken cancellation)
+    {
+        hardwareTimer.Tick += async (_, _) =>
+        {
+            var messages = hardwareNotifications.TakeReady(Environment.TickCount64);
+            if (!hardwareNotifications.HasPending)
+                hardwareTimer.Stop();
+            if (messages.Length == 0)
+                return;
+
+            string message = string.Join(" ", messages.Select(item => item.Text));
+            LastHardwareMessage = message;
+            LastHardwareSpeechStatus = null;
+            int? status = await SendToNvdaAsync(() => announcementPreferences.SelectText(messages), cancellation);
+            if (LastHardwareMessage == message)
+                LastHardwareSpeechStatus = status;
+        };
+
+        Stage(new(HardwareSignal.HeadsetMicrophone, Bit(cloud.MicrophoneMuted), false));
+        Stage(new(HardwareSignal.HeadsetSidetone, Bit(cloud.Sidetone), false));
+        Stage(new(HardwareSignal.HeadsetLink, Bit(cloud.Linked), false));
+        Stage(new(HardwareSignal.HeadsetCharging, cloud.Charging, false));
+        UpdateQuadAnnouncements(quad, announce: false);
+
+        _ = Task.Run(() => CloudHeadset.ListenAsync(update => Post(() =>
+        {
+            bool announce = update.Announce && (!writingHeadset ||
+                update.Signal is not (HardwareSignal.HeadsetMicrophone or HardwareSignal.HeadsetSidetone));
+            Stage(update with { Announce = announce });
+            ReflectHeadsetToggle(update);
+        }, cancellation), cancellation), cancellation);
+
+        _ = Task.Run(() => QuadCastController.ListenAsync((state, announce) => Post(() =>
+        {
+            DisplayQuadSettings(state, preserveEdits: true);
+            UpdateQuadAnnouncements(state, announce && !writingQuad);
+        }, cancellation), cancellation), cancellation);
+
+        _ = Task.Run(() => QuadCast.ListenAsync(update => Post(() =>
+        {
+            var current = update.Signal == HardwareSignal.QuadCastPattern
+                ? quad with { Pattern = (QuadPolarPattern?)update.Value }
+                : quad with { Muted = update.Value == 1 };
+            DisplayQuadSettings(current, preserveEdits: true);
+            Stage(update with { Announce = !writingQuad });
+        }, cancellation), cancellation), cancellation);
+
+        WatchAudio(WindowsAudio.CloudName, AudioFlow.Playback, HardwareSignal.HeadsetVolume, HardwareSignal.HeadsetPlaybackMute);
+        WatchAudio(WindowsAudio.CloudName, AudioFlow.Capture, HardwareSignal.HeadsetInput, HardwareSignal.HeadsetInputMute);
+        WatchAudio(WindowsAudio.QuadCastName, AudioFlow.Capture, HardwareSignal.QuadCastInput, HardwareSignal.QuadCastInputMute);
+
+        void WatchAudio(string model, AudioFlow flow, HardwareSignal level, HardwareSignal mute) =>
+            _ = Task.Run(() => WindowsAudio.ListenAsync(model, flow, (state, announce) => Post(() =>
+            {
+                Stage(new(level, state?.Percent, announce));
+                Stage(new(mute, Bit(state?.Muted), announce));
+                (model == WindowsAudio.QuadCastName ? quadAudio : cloudAudio).UpdateLive(flow, state);
+            }, cancellation), cancellation), cancellation);
+    }
+
+    private void UpdateQuadAnnouncements(QuadSettings state, bool announce)
+    {
+        Stage(new(HardwareSignal.QuadCastPattern, state.Pattern is { } pattern ? (int)pattern : null, announce));
+        Stage(new(HardwareSignal.QuadCastTouchMute, Bit(state.Muted), announce));
+        if (state.Gain is int gain)
+            Stage(new(HardwareSignal.QuadCastInput, gain, announce));
+    }
+
+    private void ReflectHeadsetToggle(HardwareUpdate change)
+    {
+        if (writingHeadset || change.Value is not int value)
+            return;
+
+        bool enabled = value == 1;
+        if (change.Signal == HardwareSignal.HeadsetMicrophone)
+        {
+            if (cloud.MicrophoneMuted is null || headsetMute.Checked == cloud.MicrophoneMuted)
+                SetCheck(headsetMute, enabled);
+            cloud = cloud with { MicrophoneMuted = enabled };
+        }
+        if (change.Signal == HardwareSignal.HeadsetSidetone)
+        {
+            if (cloud.Sidetone is null || sidetone.Checked == cloud.Sidetone)
+                SetCheck(sidetone, enabled);
+            cloud = cloud with { Sidetone = enabled };
+        }
+    }
+
+    private void Stage(HardwareUpdate update)
+    {
+        hardwareNotifications.Accept(update, Environment.TickCount64);
+        if (update.Signal == HardwareSignal.HeadsetLink)
+            UpdateTrayTooltip();
+        if (hardwareNotifications.HasPending && !hardwareTimer.Enabled)
+            hardwareTimer.Start();
+    }
+
+    private void Post(Action action, CancellationToken cancellation)
+    {
+        if (cancellation.IsCancellationRequested)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!cancellation.IsCancellationRequested)
+                    action();
+            });
+        }
+        catch (InvalidOperationException) when (cancellation.IsCancellationRequested || !IsHandleCreated) { }
+    }
+
+    private Task TestSpeechAsync() => WorkAsync("", async () =>
+    {
+        int? status = await SendToNvdaAsync(() => SpeechTest, closing.Token);
+        if (status == 0)
+            result.Text = T("Próba przekazana do NVDA.", "Test message sent to NVDA.");
+        else
+            Report(T($"Nie udało się przekazać próby do NVDA. Kod {status}.", $"Could not send the test message to NVDA. Code {status}."), error: true);
+    });
+
+    private async Task<int?> SendToNvdaAsync(Func<string> selectMessage, CancellationToken cancellation)
+    {
+        try
+        {
+            await speechTurn.WaitAsync(cancellation);
+            try
+            {
+                string message = selectMessage();
+                return message.Length == 0 ? null : await Task.Run(() => speaker.Speak(message), cancellation);
+            }
+            finally { speechTurn.Release(); }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return 10; }
+    }
+
+    private async void ReportDeviceChanges(IReadOnlyList<HardwareMessage> changes, IReadOnlyList<string>? errors = null)
+    {
+        if (changes.Count == 0 && (errors is null || errors.Count == 0))
+        {
+            Report(T("Brak zmian do zapisania.", "No changes to save."));
+            return;
+        }
+
+        result.Text = string.Join(" ", changes.Select(change => change.Text).Concat(errors ?? []));
+        if (errors is { Count: > 0 })
+            Announce(result, string.Join(" ", errors), true);
+
+        var cancellation = closing.Token;
+        string spoken = "";
+        int? status = await SendToNvdaAsync(() => spoken = announcementPreferences.SelectText(changes), cancellation);
+        if (status is > 0 && !cancellation.IsCancellationRequested)
+            Announce(result, spoken, false);
+    }
+
+    private static int? Bit(bool? value) => value is bool bit ? bit ? 1 : 0 : null;
+
+    private sealed record PatternOption(QuadPolarPattern Pattern)
+    {
+        public override string ToString() => QuadCastController.Label(Pattern);
+    }
+}

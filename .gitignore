@@ -1,0 +1,11 @@
+/AGENTS.md
+/WORK_STATE.md
+/audyt/
+/dist/
+/robocze/
+/niepotrzebne/
+**/bin/
+**/obj/
+**/config.ini
+*.tmp
+.vs/

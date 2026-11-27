@@ -1,0 +1,58 @@
+# hyperprosz
+
+[Polski](README.md)
+
+A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX QuadCast 2 microphone. It provides Polish and English interfaces, a dark theme based on XMLator, and NVDA announcements.
+
+[Download hyperprosz.exe](https://github.com/proszczok2002/hyperprosz/releases/latest/download/hyperprosz.exe) · [Releases, changes and SHA-256 checksums](https://github.com/proszczok2002/hyperprosz/releases)
+
+## Getting started
+
+1. Save `hyperprosz.exe` in a writable folder. The standalone package is for 64-bit Windows on x64 processors.
+2. Connect the Cloud III S Wireless USB receiver and select 2.4 GHz mode on the headset. Connect the QuadCast 2 through USB.
+3. Open the EXE. The first run creates `config.ini` next to it. Move the two files together to carry your settings.
+4. **F5** refreshes devices. **Ctrl+Tab** switches tabs, **Tab** and **Shift+Tab** move among controls, **F6** focuses the status message, and **F7** recalls the last device change. **F1** opens keyboard help.
+
+## Devices
+
+**Headset** shows the connection, battery and charge status. It controls hardware microphone mute, sidetone, voice prompts or tones, and automatic power-off. The Windows section controls playback volume and mute along with microphone level and mute. Use the relevant **Apply** button to write device settings.
+
+**Equalizer** has ten bands from 32 Hz to 16 kHz, three presets, loading and saving JSON profiles, and a flat reset profile. The headset accepts band writes.
+
+**QuadCast 2** shows its polar pattern and hardware mute state. Select cardioid, omnidirectional, stereo or bidirectional and control hardware mute, Windows input level and separate Windows mute. [Device support and sources](BADANIE.en.md)
+
+## Settings and NVDA
+
+Open **Settings…**. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
+
+Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. **Headset playback volume** is off by default so Windows can announce its own volume changes. Microphone levels and mute states have their own options. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
+
+On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komunikaty.json` if the file exists. Playback volume uses the new default.
+
+## Notification area and Windows startup
+
+**Alt+F4** hides the window to the notification area and keeps device monitoring active. **Start with Windows** starts the app in the notification area with the main window hidden. The icon's tooltip and spoken status include the version. Tray hover speech has a separate switch.
+
+Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the context menu key on the hyperprosz icon. Open the hidden-icons list if needed. Enter on the icon opens the main window. The menu provides device status, settings, update checking and full exit.
+
+## Updates
+
+**Settings… → General → Updates** offers checks at every startup, daily, weekly, every 30 days or on demand. **Check for updates now** is also available from Help and the tray menu. The default is every startup.
+
+When GitHub has a suitable newer release, the app shows the version, release notes in the selected language, and **Yes** and **No** buttons. At Windows startup, the update offer is shown while the main window stays hidden. Choose **Yes** to start a download with progress and a cancel button.
+
+The updater checks the file size, SHA-256, product name and version. It preserves `config.ini` during replacement and restarts in the notification area. If the new EXE fails to start, the previous file is restored. Updates apply to the hyperprosz app.
+
+**Support and contact…** is next to Settings. It opens a dialog with buttons for PayPal, Revolut, GitHub and the author's website.
+
+## Source and build
+
+Find the application code in [src](src) and tests in [tests](tests). With the .NET 10 SDK installed on Windows x64, run:
+
+```powershell
+.\build.ps1 -Publish
+```
+
+The EXE, SHA-256 and licenses are in `dist`. Run `.\build.ps1` for a build and tests without devices, including accessibility structure checks. `-Hardware` adds device reads, `-VerifyNvda` checks a running NVDA, and `-Publish -VerifyUpdate` tests an update in an isolated folder. The write tests restore the measured settings.
+
+The application bundles Prism 0.18.4 and distributes its MPL 2.0 license and its dependencies' notices. [Prism 0.18.4 source](https://github.com/ethindp/prism/tree/v0.18.4) · [Bundled library licenses](vendor/prism/LICENCJE.txt)
