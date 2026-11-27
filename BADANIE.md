@@ -6,7 +6,7 @@
 
 W trakcie prób słuchawki miały odbiornik 2,4 GHz `03F0:06BE`, rewizja USB `4124`. Sterowanie działa przez HID `01C0:0001` z raportami długości 64 bajtów. Punktem odniesienia w testach było NGENUITY 2.1.2. HyperX wymienia ten model także w NGENUITY Legacy. Kod hyperprosz dopuszcza odbiorniki `06BE` i `02CC`. Próby sprzętowe wykonano na `06BE`. [Kompatybilność NGENUITY](https://hyperx.com/pages/ngenuity/text-link), [protokół Cloud III S Wireless](https://github.com/Tomlacko/cloud3s-web-control/blob/main/docs/PROTOCOL.md), [pomiary na 02CC](https://github.com/Sapd/HeadsetControl/issues/486).
 
-| Funkcja | Mechanizm i stan w hyperprosz 1.01 |
+| Funkcja | Mechanizm i stan w hyperprosz 1.02 |
 | --- | --- |
 | Bateria, ładowanie i połączenie | Odczyt HID z fizycznego odbiornika. |
 | Wyciszenie mikrofonu, podsłuch, głos lub tony | Odczyt i zapis HID z odczytem potwierdzającym. Testowany egzemplarz odrzucił próbę włączenia podsłuchu przy sprzętowym wyciszeniu. W takim przypadku aplikacja podaje odczyt i wskazuje przełącznik sprzętowy. |

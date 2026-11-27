@@ -15,23 +15,23 @@ A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX Qu
 
 ## Devices
 
-**Headset** shows the connection, battery and charge status. It controls hardware microphone mute, sidetone, voice prompts or tones, and automatic power-off. The Windows section controls playback volume and mute along with microphone level and mute. Use the relevant **Apply** button to write device settings.
+**Headset** shows the connection, battery and charge status. It controls hardware microphone mute, sidetone, voice prompts or tones, and automatic power-off. The Windows section controls playback volume and mute along with microphone level and mute. Checkboxes apply mute, sidetone and voice prompts immediately. Use the relevant **Apply** button for audio levels and power-off time.
 
 **Equalizer** has ten bands from 32 Hz to 16 kHz, three presets, loading and saving JSON profiles, and a flat reset profile. The headset accepts band writes.
 
-**QuadCast 2** shows its polar pattern and hardware mute state. Select cardioid, omnidirectional, stereo or bidirectional and control hardware mute, Windows input level and separate Windows mute. [Device support and sources](BADANIE.en.md)
+**QuadCast 2** shows its polar pattern and hardware mute state. Select cardioid, omnidirectional, stereo or bidirectional and control hardware mute, Windows input level and separate Windows mute. Mute checkboxes apply immediately. Use **Apply** for the polar pattern and input level. [Device support and sources](BADANIE.en.md)
 
 ## Settings and NVDA
 
 Open **Settings…**. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
 
-Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. **Headset playback volume** is off by default so Windows can announce its own volume changes. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
+Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. Every headset announcement is off by default in new settings. The app reads any existing selections from the INI. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
 
-On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komunikaty.json` if the file exists. Playback volume uses the new default.
+On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komunikaty.json` if the file exists. Headset announcements use the new defaults.
 
 ## Notification area and Windows startup
 
-**Alt+F4** hides the window to the notification area and keeps device monitoring active. **Start with Windows** starts the app in the notification area with the main window hidden. The icon's tooltip and spoken status include the version. Tray hover speech has a separate switch.
+**Alt+F4** hides the window to the notification area and keeps device monitoring active. One copy of hyperprosz runs per Windows session. Running the EXE again points you to the existing tray icon. **Start with Windows** starts the app in the notification area with the main window hidden. The icon's tooltip and spoken status include the version. Tray hover speech has a separate switch.
 
 Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the context menu key on the hyperprosz icon. Open the hidden-icons list if needed. Enter on the icon opens the main window. The menu provides device status, settings, update checking and full exit.
 

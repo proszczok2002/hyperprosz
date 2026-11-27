@@ -86,7 +86,7 @@ internal sealed record AppSettings
                 DateTimeStyles.None, out var checkedAt) ? checkedAt.ToUniversalTime() : null,
             Announcements = new(Flag("NVDA.Enabled", true),
                 Enum.GetValues<HardwareSignal>().Where(signal =>
-                    !Flag($"NVDA.{signal}", signal != HardwareSignal.HeadsetVolume)))
+                    !Flag($"NVDA.{signal}", AnnouncementPreferences.EnabledByDefault(signal))))
         };
 
         string? Value(string key) => values.GetValueOrDefault(key);

@@ -260,7 +260,7 @@ internal static class LiveFeedbackCheck
         await Task.Delay(1800, cancellation);
         var cloud = WindowsAudio.Read(WindowsAudio.CloudName);
         var quad = WindowsAudio.Read(WindowsAudio.QuadCastName);
-        await ChangeLevelAsync(cloud.Capture, HardwareSignal.HeadsetInput, speak: defaultVolume);
+        await ChangeLevelAsync(cloud.Capture, HardwareSignal.HeadsetInput, speak: false);
         await ChangeLevelAsync(quad.Capture, HardwareSignal.QuadCastInput, speak: defaultVolume);
         await ChangeLevelAsync(cloud.Playback, HardwareSignal.HeadsetVolume, speak: !defaultVolume);
         if (defaultVolume)
@@ -268,13 +268,14 @@ internal static class LiveFeedbackCheck
             string hover = form.TrayStatus(hover: true);
             string manual = form.TrayStatus(hover: false);
             if (!hover.Contains("QuadCast 2. Pattern.", StringComparison.Ordinal) ||
-                hover.Contains("Volume ", StringComparison.Ordinal) ||
+                hover.Contains("Headset.", StringComparison.Ordinal) ||
+                !manual.Contains("Headset.", StringComparison.Ordinal) ||
                 !manual.Contains("Volume ", StringComparison.Ordinal))
                 throw new InvalidOperationException("Niepoprawny odczyt stanu zasobnika.");
-            Console.WriteLine("OK  Stan zasobnika ma charakterystykę QuadCast 2 i wydziela domyślnie pomijaną głośność.");
+            Console.WriteLine("OK  Odczyt na żądanie ma stan słuchawek, a automatyczny odczyt domyślnie podaje tylko mikrofon.");
         }
         Console.WriteLine(defaultVolume
-            ? "W zasobniku oba wejścia dotarły do NVDA po angielsku. Domyślna głośność odtwarzania pozostała cicha. Przywrócono poziomy."
+            ? "W zasobniku poziom QuadCast 2 dotarł do NVDA po angielsku. Dwa zdarzenia słuchawek domyślnie były ciche. Przywrócono poziomy."
             : "Potwierdzono dwa wyłączenia i jeden włączony komunikat. Przywrócono trzy wcześniejsze poziomy.");
 
         async Task ChangeLevelAsync(EndpointState? original, HardwareSignal signal, bool speak)

@@ -18,11 +18,11 @@ internal sealed partial class MainForm : Form
     private readonly TextBox headsetStatus = Readout(T("Stan słuchawek", "Headset status"), 62);
     private readonly TextBox physicalMute = Readout(T("Wyciszenie sprzętowe QuadCast 2", "QuadCast 2 hardware mute"), 42);
     private readonly TextBox result = Readout(T("Komunikat hyperprosz", "hyperprosz message"), 42);
-    private readonly CheckBox headsetMute = Check(T("Wycisz &mikrofon w słuchawkach", "Hardware &mute for headset microphone"));
-    private readonly CheckBox sidetone = Check(T("Włącz po&dsłuch mikrofonu", "Enable m&icrophone sidetone"));
-    private readonly CheckBox voicePrompts = Check(T("Włącz komunikaty &głosowe", "Enable voice &prompts"));
+    private readonly DeviceCheckBox headsetMute = Check(T("Wycisz &mikrofon w słuchawkach", "Hardware &mute for headset microphone"));
+    private readonly DeviceCheckBox sidetone = Check(T("Włącz po&dsłuch mikrofonu", "Enable m&icrophone sidetone"));
+    private readonly DeviceCheckBox voicePrompts = Check(T("Włącz komunikaty &głosowe", "Enable voice &prompts"));
     private readonly ComboBox timer = Choices();
-    private readonly Button applyHeadset = Push(T("Zastosuj ustawienia słu&chawek", "&Apply headset settings"));
+    private readonly Button applyHeadset = Push(T("Zastosuj czas wyłączenia słu&chawek", "&Apply headset power-off time"));
     private readonly Button applyEq = Push(T("Zastosuj &korektor w słuchawkach", "Apply e&qualizer to headset"));
     private readonly Button flattenEq = Push(T("Wyłą&cz korektor w słuchawkach", "&Reset headset equalizer"));
     private readonly NumericUpDown[] bands = new NumericUpDown[CloudProtocol.BandCount];
@@ -72,11 +72,13 @@ internal sealed partial class MainForm : Form
         {
             MessageBox.Show(this,
                 T("Tab i Shift+Tab przechodzą między polami. Ctrl+Tab zmienia zakładkę. F5 odświeża sprzęt. " +
-                    "F6 przenosi do komunikatu, a F7 przypomina ostatnią zmianę sprzętu. Zapis wykonuje przycisk Zastosuj.\n\n" +
+                    "F6 przenosi do komunikatu, a F7 przypomina ostatnią zmianę sprzętu. Pola wyboru działają od razu. " +
+                    "Poziomy, czas i charakterystykę zatwierdź przyciskiem Zastosuj.\n\n" +
                     "Alt+F4 chowa okno do zasobnika. Windows+B przenosi do zasobnika, a Shift+F10 otwiera menu wybranej ikony. " +
                     "Cloud III S Wireless sterujesz przez odbiornik USB 2,4 GHz.",
                   "Use Tab and Shift+Tab to move between fields and Ctrl+Tab to switch tabs. F5 refreshes devices. " +
-                    "F6 focuses the status message and F7 recalls the last device change. Use Apply to write device settings.\n\n" +
+                    "F6 focuses the status message and F7 recalls the last device change. Checkboxes take effect immediately. " +
+                    "Use Apply for levels, power-off time and polar patterns.\n\n" +
                     "Alt+F4 hides the window. Windows+B moves focus to the notification area. Shift+F10 opens the selected icon's menu. " +
                     "Control the Cloud III S Wireless through its 2.4 GHz USB receiver."),
                 T("Obsługa hyperprosz", "Using hyperprosz"), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -112,6 +114,9 @@ internal sealed partial class MainForm : Form
         Add(cloudControls, headsetMute);
         Add(cloudControls, sidetone);
         Add(cloudControls, voicePrompts);
+        BindHeadsetSwitch(headsetMute, () => cloud.MicrophoneMuted, CloudSwitch.MicrophoneMute, HardwareSignal.HeadsetMicrophone);
+        BindHeadsetSwitch(sidetone, () => cloud.Sidetone, CloudSwitch.Sidetone, HardwareSignal.HeadsetSidetone);
+        BindHeadsetSwitch(voicePrompts, () => cloud.VoicePrompts, CloudSwitch.VoicePrompts, HardwareSignal.HeadsetVoicePrompts);
         AddField(cloudControls, T("Wyłącz po &bezczynności", "Power &off when idle"), timer);
         Add(cloudControls, applyHeadset);
         applyHeadset.Click += async (_, _) => await ApplyHeadsetAsync();
@@ -279,8 +284,10 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    internal void DisplayCloud(CloudState state)
+    internal void DisplayCloud(CloudState state, bool preserveTimerEdit = false)
     {
+        int? pendingTimer = preserveTimerEdit && timer.SelectedItem is TimerChoice selected && selected.Seconds != cloud.AutoOff
+            ? selected.Seconds : null;
         cloud = state;
         Stage(new(HardwareSignal.HeadsetLink, Bit(state.Linked), false));
         Stage(new(HardwareSignal.HeadsetMicrophone, Bit(state.MicrophoneMuted), false));
@@ -304,12 +311,13 @@ internal sealed partial class MainForm : Form
                 })
         };
 
-        SetCheck(headsetMute, state.MicrophoneMuted);
-        SetCheck(sidetone, state.Sidetone);
-        SetCheck(voicePrompts, state.VoicePrompts);
+        headsetMute.Display(state.MicrophoneMuted);
+        sidetone.Display(state.Sidetone);
+        voicePrompts.Display(state.VoicePrompts);
         timer.Items.Clear();
         timer.Items.AddRange(offTimes);
-        if (state.AutoOff is int seconds)
+        int? shownTimer = state.Linked == true ? pendingTimer ?? state.AutoOff : state.AutoOff;
+        if (shownTimer is int seconds)
         {
             var current = offTimes.SingleOrDefault(item => item.Seconds == seconds);
             if (current is null)
@@ -325,58 +333,60 @@ internal sealed partial class MainForm : Form
         flattenEq.Enabled = state.Linked == true;
     }
 
+    private void BindHeadsetSwitch(DeviceCheckBox check, Func<bool?> read, CloudSwitch setting, HardwareSignal signal)
+    {
+        check.ChangeRequested += value => ApplyToggleAsync(check, read(), value, () =>
+            WriteHeadsetAsync(signal, value ? 1 : 0, () => CloudHeadset.SetSwitchAsync(setting, value, closing.Token),
+                preserveTimerEdit: true));
+    }
+
     private Task ApplyHeadsetAsync()
     {
-        var edits = new List<(HardwareMessage Message, Func<Task> Apply)>();
-        bool enablingSidetone = sidetone.Checked && cloud.Sidetone == false;
-        AddSwitch(headsetMute, cloud.MicrophoneMuted, CloudSwitch.MicrophoneMute, HardwareSignal.HeadsetMicrophone);
-        AddSwitch(sidetone, cloud.Sidetone, CloudSwitch.Sidetone, HardwareSignal.HeadsetSidetone);
-        AddSwitch(voicePrompts, cloud.VoicePrompts, CloudSwitch.VoicePrompts, HardwareSignal.HeadsetVoicePrompts);
         if (timer.SelectedItem is TimerChoice time && time.Seconds != cloud.AutoOff)
-            edits.Add((HardwareNotifications.Describe(HardwareSignal.HeadsetAutoOff, time.Seconds),
-                () => CloudHeadset.SetAutoOffAsync(time.Seconds, closing.Token)));
-
-        return WorkAsync(T("Zapisuję ustawienia słuchawek.", "Saving headset settings."), async () =>
         {
-            var saved = new List<HardwareMessage>();
+            return WriteHeadsetAsync(HardwareSignal.HeadsetAutoOff, time.Seconds,
+                () => CloudHeadset.SetAutoOffAsync(time.Seconds, closing.Token), preserveTimerEdit: false);
+        }
+        Report(T("Brak zmian do zapisania.", "No changes to save."));
+        return Task.CompletedTask;
+    }
+
+    private Task WriteHeadsetAsync(HardwareSignal signal, int value, Func<Task> write, bool preserveTimerEdit) =>
+        WorkAsync(T("Zapisuję ustawienia słuchawek.", "Saving headset settings."), async () =>
+        {
             var errors = new List<string>();
-            HardwareSignal? setting = null;
+            bool saved = false;
             writingHeadset = true;
             try
             {
                 try
                 {
-                    foreach (var edit in edits)
-                    {
-                        setting = edit.Message.Signal;
-                        await Task.Run(edit.Apply);
-                        saved.Add(edit.Message);
-                    }
+                    await Task.Run(write);
+                    saved = true;
                 }
                 catch (Exception error) when (DeviceError(error)) { errors.Add(error.Message); }
 
-                if (edits.Count > 0)
-                {
-                    DisplayCloud(await TryReadAsync(() => CloudHeadset.ReadAsync(closing.Token), errors, new CloudState()));
-                    Stage(new(HardwareSignal.HeadsetMicrophone, Bit(cloud.MicrophoneMuted), false));
-                    Stage(new(HardwareSignal.HeadsetSidetone, Bit(cloud.Sidetone), false));
-                }
+                var current = await TryReadAsync(() => CloudHeadset.ReadAsync(closing.Token), errors, new CloudState());
+                DisplayCloud(current, preserveTimerEdit);
             }
             finally { writingHeadset = false; }
 
-            if (errors.Count > 0 && setting == HardwareSignal.HeadsetSidetone && enablingSidetone &&
+            if (!saved && errors.Count > 0 && signal == HardwareSignal.HeadsetSidetone && value == 1 &&
                 cloud is { MicrophoneMuted: true, Sidetone: false })
                 errors[0] = T("Słuchawki pozostawiły podsłuch wyłączony przy sprzętowym wyciszeniu. Odcisz mikrofon w słuchawkach, żeby ponowić próbę.", "The headset kept sidetone off while its microphone was muted. Unmute it in Headset settings to try again.");
-            ReportDeviceChanges(saved, errors);
+            ReportDeviceChanges(saved ? [HardwareNotifications.Describe(signal, value)] : [], errors);
         });
 
-        void AddSwitch(CheckBox check, bool? baseline, CloudSwitch setting, HardwareSignal signal)
+    private Task ApplyToggleAsync(DeviceCheckBox check, bool? confirmed, bool selected, Func<Task> apply)
+    {
+        if (confirmed is null || monitoringDisposed || busy)
         {
-            bool value = check.Checked;
-            if (baseline is not null && value != baseline)
-                edits.Add((HardwareNotifications.Describe(signal, value ? 1 : 0),
-                    () => CloudHeadset.SetSwitchAsync(setting, value, closing.Token)));
+            check.Display(confirmed);
+            if (!monitoringDisposed && busy)
+                Report(T("Poczekaj na zakończenie bieżącej operacji.", "Wait for the current operation to finish."));
+            return Task.CompletedTask;
         }
+        return confirmed == selected ? Task.CompletedTask : apply();
     }
 
     private Task SendEqualizerAsync(bool flat)
@@ -432,12 +442,14 @@ internal sealed partial class MainForm : Form
 
     private async Task WorkAsync(string pending, Func<Task> action)
     {
-        if (busy)
+        if (busy || monitoringDisposed)
             return;
+        var cancellation = closing.Token;
         busy = true;
         if (pending.Length > 0)
             result.Text = pending;
         try { await action(); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) when (DeviceError(error) || error is JsonException or InvalidDataException or ArgumentException)
         {
             Report(error is JsonException ? T("Plik profilu zawiera nieprawidłowy JSON.", "The profile file contains invalid JSON.") : error.Message, error: true);
@@ -485,17 +497,6 @@ internal sealed partial class MainForm : Form
             Report(T("Poczekaj na zakończenie bieżącej operacji.", "Wait for the current operation to finish."));
         }
         base.OnFormClosing(e);
-    }
-
-    private static void SetCheck(CheckBox check, bool? value)
-    {
-        check.CheckState = value switch
-        {
-            true => CheckState.Checked,
-            false => CheckState.Unchecked,
-            null => CheckState.Indeterminate
-        };
-        check.Enabled = value is not null;
     }
 
     private static ToolStripMenuItem CreateMenuItem(string text, Keys keys, Func<Task> action)
@@ -568,7 +569,7 @@ internal sealed partial class MainForm : Form
         Height = height, ScrollBars = ScrollBars.Vertical, TabStop = true
     };
 
-    private static CheckBox Check(string text) => new() { Text = text, AutoSize = true, AccessibleName = Clean(text) };
+    private static DeviceCheckBox Check(string text) => new(text);
 
     private static Button Push(string text) => new()
     {
@@ -603,11 +604,18 @@ internal sealed partial class MainForm : Form
             status = Readout(T($"Stan audio w Windows, {name}", $"Windows audio status, {name}"), 40);
             Add(grid, status);
             if (hasPlayback)
-                playback = new AudioFields(grid, T("Głośność od&twarzania (%)", "Playbac&k volume (%)"), T("Wyci&sz odtwarzanie w Windows", "Mute play&back in Windows"));
-            capture = new AudioFields(grid, T("Po&ziom wejścia mikrofonu (%)", "Microphone leve&l (%)"), T("Wycisz mikrofon w W&indows", "Mute microphone in &Windows"));
+            {
+                playback = new AudioFields(grid, T("Głośność od&twarzania (%)", "Playbac&k volume (%)"),
+                    T("Wyci&sz odtwarzanie w Windows", "Mute play&back in Windows"));
+                playback.Mute.ChangeRequested += muted => ApplyMuteAsync(playback, muted, HardwareSignal.HeadsetPlaybackMute);
+            }
+            capture = new AudioFields(grid, T("Po&ziom wejścia mikrofonu (%)", "Microphone leve&l (%)"),
+                T("Wycisz mikrofon w W&indows", "Mute microphone in &Windows"));
+            var captureMute = hasPlayback ? HardwareSignal.HeadsetInputMute : HardwareSignal.QuadCastInputMute;
+            capture.Mute.ChangeRequested += muted => ApplyMuteAsync(capture, muted, captureMute);
             apply = Push(T("Zastosuj poziomy w Wi&ndows", "Apply Windows lev&els"));
             apply.AccessibleName = T($"Zastosuj poziomy w Windows, {name}", $"Apply Windows audio levels, {name}");
-            apply.Click += async (_, _) => await ApplyAsync();
+            apply.Click += async (_, _) => await ApplyLevelsAsync();
             Add(grid, apply);
             Display(new AudioPair(null, null));
         }
@@ -616,114 +624,138 @@ internal sealed partial class MainForm : Form
         {
             playback?.Display(state.Playback);
             capture.Display(state.Capture);
-            apply.Enabled = state.Playback is not null || state.Capture is not null;
-            string captureText = state.Capture is null ? T("Brak aktywnego wejścia.", "No active input.") : T("Wejście dostępne.", "Input available.");
-            status.Text = playback is null ? captureText
-                : (state.Playback is null ? T("Brak aktywnego odtwarzania. ", "No active playback. ") : T("Odtwarzanie dostępne. ", "Playback available. ")) + captureText;
+            UpdateAvailability();
         }
 
         public void UpdateLive(AudioFlow flow, EndpointState? state)
         {
             (flow == AudioFlow.Playback ? playback : capture)?.Follow(state);
-            apply.Enabled = playback?.HasState == true || capture.HasState;
-            string captureText = capture.HasState ? T("Wejście dostępne.", "Input available.") : T("Brak aktywnego wejścia.", "No active input.");
-            status.Text = playback is null ? captureText
-                : (playback.HasState ? T("Odtwarzanie dostępne. ", "Playback available. ") : T("Brak aktywnego odtwarzania. ", "No active playback. ")) + captureText;
+            UpdateAvailability();
         }
 
-        private Task ApplyAsync()
+        private void UpdateAvailability()
         {
-            var changeOutput = playback?.Pending();
-            var changeMic = capture.Pending();
+            apply.Enabled = playback?.State is not null || capture.State is not null;
+            string captureText = capture.State is not null ? T("Wejście dostępne.", "Input available.") : T("Brak aktywnego wejścia.", "No active input.");
+            status.Text = playback is null ? captureText
+                : (playback.State is not null ? T("Odtwarzanie dostępne. ", "Playback available. ") : T("Brak aktywnego odtwarzania. ", "No active playback. ")) + captureText;
+        }
+
+        private Task ApplyMuteAsync(AudioFields fields, bool muted, HardwareSignal signal)
+        {
+            if (fields.State is not { } before)
+            {
+                fields.Mute.Display(null);
+                return Task.CompletedTask;
+            }
+            return owner.ApplyToggleAsync(fields.Mute, before.Muted, muted, () =>
+                owner.WorkAsync(T("Zmieniam wyciszenie w Windows.", "Changing Windows mute."), async () =>
+                {
+                    try
+                    {
+                        if (signal == HardwareSignal.HeadsetInputMute && !muted)
+                        {
+                            var headset = await Task.Run(() => CloudHeadset.ReadAsync(owner.closing.Token));
+                            if (CloudHeadset.WindowsInputUnmuteProblem(headset) is { } reason)
+                            {
+                                fields.Mute.Display(fields.State?.Muted);
+                                owner.Report(reason, error: true);
+                                return;
+                            }
+                        }
+
+                        var current = await Task.Run(() => WindowsAudio.Change(before, before.Scalar, muted));
+                        fields.Follow(current);
+                        owner.Stage(new(signal, Bit(current.Muted), false));
+                        if (current.Muted == muted)
+                            owner.ReportDeviceChanges([HardwareNotifications.Describe(signal, muted ? 1 : 0)]);
+                        else
+                            owner.Report(T("Windows nie potwierdził zmiany wyciszenia.", "Windows did not confirm the mute change."),
+                                error: true);
+                    }
+                    catch (Exception error) when (DeviceError(error))
+                    {
+                        fields.Mute.Display(fields.State?.Muted);
+                        owner.Report(RefreshSuggestion(error), error: true);
+                    }
+                }));
+        }
+
+        private Task ApplyLevelsAsync()
+        {
+            var changeOutput = playback?.PendingLevel();
+            var changeMic = capture.PendingLevel();
             return owner.WorkAsync(T("Zapisuję poziomy Windows.", "Saving Windows audio levels."), async () =>
             {
                 var results = new List<HardwareMessage>();
                 var errors = new List<string>();
-                bool headset = playback is not null;
-                await TryChange(playback, changeOutput, HardwareSignal.HeadsetVolume, HardwareSignal.HeadsetPlaybackMute);
-                await TryChange(capture, changeMic, headset ? HardwareSignal.HeadsetInput : HardwareSignal.QuadCastInput,
-                    headset ? HardwareSignal.HeadsetInputMute : HardwareSignal.QuadCastInputMute);
+                await TryChange(playback, changeOutput, HardwareSignal.HeadsetVolume);
+                await TryChange(capture, changeMic, playback is not null ? HardwareSignal.HeadsetInput : HardwareSignal.QuadCastInput);
+                UpdateAvailability();
                 owner.ReportDeviceChanges(results, errors);
 
-                async Task TryChange(AudioFields? fields, AudioChange? edit, HardwareSignal level, HardwareSignal mute)
+                async Task TryChange(AudioFields? fields, AudioChange? edit, HardwareSignal signal)
                 {
                     if (fields is null || edit is null)
                         return;
                     try
                     {
-                        bool targetMute = edit.Muted;
-                        if (mute == HardwareSignal.HeadsetInputMute && edit.Before.Muted && !targetMute)
-                        {
-                            var currentHeadset = await Task.Run(() => CloudHeadset.ReadAsync(owner.closing.Token));
-                            if (CloudHeadset.WindowsInputUnmuteProblem(currentHeadset) is { } reason)
-                            {
-                                errors.Add(reason);
-                                targetMute = true;
-                            }
-                        }
-
-                        if (edit.Before.Scalar == edit.Scalar && edit.Before.Muted == targetMute)
-                            return;
-                        var current = await Task.Run(() => WindowsAudio.Change(edit.Before, edit.Scalar, targetMute));
+                        var current = await Task.Run(() => WindowsAudio.Change(edit.Before, edit.Scalar, edit.Before.Muted));
                         fields.Display(current);
-                        if (edit.Before.Scalar != edit.Scalar)
-                            results.Add(HardwareNotifications.Describe(level, current.Percent));
-                        if (edit.Before.Muted != targetMute)
-                            results.Add(HardwareNotifications.Describe(mute, current.Muted ? 1 : 0));
+                        owner.Stage(new(signal, current.Percent, false));
+                        results.Add(HardwareNotifications.Describe(signal, current.Percent));
                     }
                     catch (Exception error) when (DeviceError(error))
                     {
                         fields.Display(null);
-                        errors.Add(T($"{error.Message} Odśwież stan klawiszem F5.", $"{error.Message} Press F5 to refresh."));
+                        errors.Add(RefreshSuggestion(error));
                     }
                 }
             });
         }
+
+        private static string RefreshSuggestion(Exception error) =>
+            T($"{error.Message} Odśwież stan klawiszem F5.", $"{error.Message} Press F5 to refresh.");
     }
 
-    private sealed record AudioChange(EndpointState Before, float Scalar, bool Muted);
+    private sealed record AudioChange(EndpointState Before, float Scalar);
 
     private sealed class AudioFields
     {
         private readonly NumericUpDown level = Number(0, 100);
-        private readonly CheckBox mute;
-        private EndpointState? baseline;
+        public DeviceCheckBox Mute { get; }
+        public EndpointState? State { get; private set; }
 
         public AudioFields(TableLayoutPanel grid, string levelLabel, string muteText)
         {
-            mute = Check(muteText);
+            Mute = Check(muteText);
             AddField(grid, levelLabel, level);
-            Add(grid, mute);
+            Add(grid, Mute);
         }
 
         public void Display(EndpointState? endpoint)
         {
-            baseline = endpoint;
+            State = endpoint;
             level.Enabled = endpoint is not null;
             level.Value = endpoint?.Percent ?? 0;
-            SetCheck(mute, endpoint?.Muted);
+            Mute.Display(endpoint?.Muted);
         }
-
-        public bool HasState => baseline is not null;
 
         public void Follow(EndpointState? state)
         {
-            if (state is null || baseline?.Id != state.Id)
+            if (state is null || State?.Id != state.Id)
             {
                 Display(state);
                 return;
             }
 
-            if (!level.ContainsFocus && (int)level.Value == baseline.Percent)
+            if (!level.ContainsFocus && (int)level.Value == State.Percent)
                 level.Value = state.Percent;
-            if (mute.Checked == baseline.Muted)
-                SetCheck(mute, state.Muted);
-            baseline = state;
+            State = state;
+            Mute.Display(state.Muted);
         }
 
-        public AudioChange? Pending() =>
-            baseline is not null && ((int)level.Value != baseline.Percent || mute.Checked != baseline.Muted)
-                ? new AudioChange(baseline, (int)level.Value == baseline.Percent ? baseline.Scalar : (float)level.Value / 100, mute.Checked)
-                : null;
+        public AudioChange? PendingLevel() =>
+            State is { } current && (int)level.Value != current.Percent ? new(current, (float)level.Value / 100) : null;
     }
 }

@@ -15,23 +15,23 @@ Przenośny program dla Windows do obsługi słuchawek HyperX Cloud III S Wireles
 
 ## Sprzęt
 
-**Słuchawki** pokazują połączenie, baterię i ładowanie. Możesz zmienić sprzętowe wyciszenie mikrofonu, podsłuch, głos lub tony oraz czas automatycznego wyłączenia. W sekcji Windows ustawisz głośność i wyciszenie wyjścia oraz poziom i wyciszenie wejścia. Przycisk **Zastosuj** zapisuje ustawienia z danej sekcji.
+**Słuchawki** pokazują połączenie, baterię i ładowanie. Możesz zmienić sprzętowe wyciszenie mikrofonu, podsłuch, głos lub tony oraz czas automatycznego wyłączenia. W sekcji Windows ustawisz głośność i wyciszenie wyjścia oraz poziom i wyciszenie wejścia. Pola do zaznaczania, w tym wyciszenia, podsłuch i komunikaty głosowe, stosują zmianę od razu. Poziomy i czas wyłączenia zatwierdzasz przyciskiem **Zastosuj**.
 
 **Korektor** ma 10 pasm od 32 Hz do 16 kHz, trzy profile startowe, zapis i wczytanie własnego profilu JSON oraz wysłanie profilu płaskiego. Słuchawki udostępniają zapis pasm.
 
-**QuadCast 2** pokazuje charakterystykę i sprzętowe wyciszenie. Możesz wybrać tryb kardioidalny, dookólny, stereo lub dwukierunkowy oraz sterować wyciszeniem sprzętowym, poziomem wejścia i odrębnym wyciszeniem Windows. [Zakres obsługi i źródła](BADANIE.md)
+**QuadCast 2** pokazuje charakterystykę i sprzętowe wyciszenie. Możesz wybrać tryb kardioidalny, dookólny, stereo lub dwukierunkowy oraz sterować wyciszeniem sprzętowym, poziomem wejścia i odrębnym wyciszeniem Windows. Pola wyciszenia stosują zmianę od razu, a charakterystykę i poziom zatwierdzasz odpowiednim przyciskiem **Zastosuj**. [Zakres obsługi i źródła](BADANIE.md)
 
 ## Ustawienia i NVDA
 
 Wybierz **Ustawienia…**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, autostart i odczyt stanu zasobnika. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
 
-Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. **Głośność słuchawek** jest domyślnie odznaczona, żeby Windows miał ten odczyt dla siebie. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
+Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. W nowych ustawieniach wszystkie komunikaty słuchawek są odznaczone. Z istniejącego INI aplikacja odczytuje zapisane wybory. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
 
-Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyperprosz\komunikaty.json`, jeśli taki plik istnieje. Głośność odtwarzania otrzymuje nową wartość domyślną.
+Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyperprosz\komunikaty.json`, jeśli taki plik istnieje. Komunikaty słuchawek otrzymują nowe wartości domyślne.
 
 ## Zasobnik i autostart
 
-**Alt+F4** chowa okno do zasobnika. Program dalej śledzi sprzęt. **Uruchamiaj z Windows** zaczyna pracę w zasobniku bez głównego okna. Ikona i odczyt stanu podają wersję programu. Odczyt po najechaniu ma osobny przełącznik.
+**Alt+F4** chowa okno do zasobnika. Program dalej śledzi sprzęt. W jednej sesji Windows działa jedna kopia hyperprosz. Ponowne otwarcie EXE wskazuje uruchomioną ikonę. **Uruchamiaj z Windows** zaczyna pracę w zasobniku bez głównego okna. Ikona i odczyt stanu podają wersję programu. Odczyt po najechaniu ma osobny przełącznik.
 
 Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shift+F10** lub klawisza menu. Gdy ikona jest schowana, otwórz listę ukrytych ikon. Enter na ikonie otwiera główne okno. Z menu odczytasz stan, otworzysz ustawienia, sprawdzisz aktualizacje lub całkowicie zakończysz program.
 

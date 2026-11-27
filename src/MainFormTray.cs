@@ -108,14 +108,19 @@ internal sealed partial class MainForm
 
     internal string TrayStatus(bool hover)
     {
-        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState, T("Słuchawki.", "Headset.") };
-        if (ObservedLink != true)
-            lines.Add(T("Rozłączone.", "Disconnected."));
-        else
-            lines.Add(cloud.Battery is int battery
-                ? T($"Bateria {battery} procent.", $"Battery {battery} percent.")
-                : T("Połączone.", "Connected."));
-        AddSignals(TrayHeadsetSignals);
+        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState };
+        if (!hover || TrayHeadsetSignals.Any(IncludesHoverSignal) ||
+            announcementPreferences.Includes(HardwareSignal.HeadsetLink) || announcementPreferences.Includes(HardwareSignal.HeadsetCharging))
+        {
+            lines.Add(T("Słuchawki.", "Headset."));
+            if (ObservedLink != true)
+                lines.Add(T("Rozłączone.", "Disconnected."));
+            else
+                lines.Add(cloud.Battery is int battery
+                    ? T($"Bateria {battery} procent.", $"Battery {battery} percent.")
+                    : T("Połączone.", "Connected."));
+            AddSignals(TrayHeadsetSignals);
+        }
 
         lines.Add("QuadCast 2.");
         if (quad.Pattern is null && quad.Muted is null &&
@@ -128,15 +133,17 @@ internal sealed partial class MainForm
         {
             foreach (var signal in signals)
             {
-                if (hover && (!announcementPreferences.Includes(signal) || signal is
-                    HardwareSignal.HeadsetPlaybackMute or HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute
-                    or HardwareSignal.HeadsetVoicePrompts or HardwareSignal.HeadsetAutoOff))
+                if (hover && !IncludesHoverSignal(signal))
                     continue;
                 if (hardwareNotifications.Observed(signal) is int value)
                     lines.Add(HardwareNotifications.Describe(signal, value).Text);
             }
         }
     }
+
+    private bool IncludesHoverSignal(HardwareSignal signal) => announcementPreferences.Includes(signal) &&
+        signal is not (HardwareSignal.HeadsetPlaybackMute or HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute
+            or HardwareSignal.HeadsetVoicePrompts or HardwareSignal.HeadsetAutoOff);
 
     private async Task ReadTrayStatusAsync(bool hover)
     {

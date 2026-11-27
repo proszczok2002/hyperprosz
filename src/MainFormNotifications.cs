@@ -9,9 +9,9 @@ internal sealed partial class MainForm
     private readonly ToolStripMenuItem automaticSpeech = new(T("Czytaj zmiany &sprzętu", "Read &device changes"))
         { CheckOnClick = true };
 
-    private readonly CheckBox quadMute = Check(T("Wycisz &sprzętowo mikrofon", "Hardware &mute for microphone"));
+    private readonly DeviceCheckBox quadMute = Check(T("Wycisz &sprzętowo mikrofon", "Hardware &mute for microphone"));
     private readonly ComboBox quadPattern = Choices();
-    private readonly Button applyQuad = Push(T("Zastosuj ustawienia &QuadCast 2", "Apply &QuadCast 2 settings"));
+    private readonly Button applyQuad = Push(T("Zastosuj charakterystykę &QuadCast 2", "Apply &QuadCast 2 polar pattern"));
     private QuadSettings quad = new();
     private bool writingQuad;
     private bool writingHeadset;
@@ -42,6 +42,8 @@ internal sealed partial class MainForm
             quadPattern.Items.Add(new PatternOption(pattern));
         AddField(grid, T("&Charakterystyka kierunkowa", "&Polar pattern"), quadPattern);
         Add(grid, quadMute);
+        quadMute.ChangeRequested += value => ApplyToggleAsync(quadMute, quad.Muted, value,
+            () => WriteQuadAsync(null, value));
         Add(grid, applyQuad);
         applyQuad.Click += async (_, _) => await ApplyQuadAsync();
         DisplayQuadSettings(new(), preserveEdits: false);
@@ -51,15 +53,13 @@ internal sealed partial class MainForm
     {
         bool changingPattern = preserveEdits && quadPattern.SelectedItem is PatternOption selection
             && selection.Pattern != quad.Pattern;
-        bool changingMute = preserveEdits && quad.Muted is bool old && quadMute.Checked != old;
         quad = state;
         if (!changingPattern || state.Pattern is null)
             quadPattern.SelectedIndex = state.Pattern is { } pattern ? (int)pattern : -1;
-        if (!changingMute || state.Muted is null)
-            SetCheck(quadMute, state.Muted);
+        quadMute.Display(state.Muted);
 
         quadPattern.Enabled = state.Pattern is not null;
-        applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
+        applyQuad.Enabled = state.Pattern is not null;
         DisplayQuadCastMute(state.Muted);
         UpdateTrayTooltip();
     }
@@ -68,20 +68,23 @@ internal sealed partial class MainForm
     {
         QuadPolarPattern? pattern = quadPattern.SelectedItem is PatternOption chosen && chosen.Pattern != quad.Pattern
             ? chosen.Pattern : null;
-        bool? mute = quad.Muted is bool initial && quadMute.Checked != initial ? quadMute.Checked : null;
-        if (pattern is null && mute is null)
+        if (pattern is null)
         {
             Report(T("Brak zmian do zapisania.", "No changes to save."));
             return Task.CompletedTask;
         }
 
-        return WorkAsync(T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings."), async () =>
+        return WriteQuadAsync(pattern, null);
+    }
+
+    private Task WriteQuadAsync(QuadPolarPattern? pattern, bool? mute) =>
+        WorkAsync(T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings."), async () =>
         {
             writingQuad = true;
             try
             {
                 var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token));
-                DisplayQuadSettings(state, preserveEdits: false);
+                DisplayQuadSettings(state, preserveEdits: pattern is null);
                 UpdateQuadAnnouncements(state, announce: false);
                 var changes = new List<HardwareMessage>();
                 if (state.Pattern is { } current && pattern is not null)
@@ -94,12 +97,11 @@ internal sealed partial class MainForm
             {
                 var errors = new List<string> { error.Message };
                 DisplayQuadSettings(await TryReadAsync(() => QuadCastController.ReadAsync(closing.Token), errors, new QuadSettings()),
-                    preserveEdits: false);
+                    preserveEdits: pattern is null);
                 Report(string.Join(" ", errors), error: true);
             }
             finally { writingQuad = false; }
         });
-    }
 
     private void StartMonitoring(CancellationToken cancellation)
     {
@@ -171,21 +173,19 @@ internal sealed partial class MainForm
 
     private void ReflectHeadsetToggle(HardwareUpdate change)
     {
-        if (writingHeadset || change.Value is not int value)
+        if (writingHeadset)
             return;
 
-        bool enabled = value == 1;
+        bool? enabled = change.Value is int value ? value == 1 : null;
         if (change.Signal == HardwareSignal.HeadsetMicrophone)
         {
-            if (cloud.MicrophoneMuted is null || headsetMute.Checked == cloud.MicrophoneMuted)
-                SetCheck(headsetMute, enabled);
             cloud = cloud with { MicrophoneMuted = enabled };
+            headsetMute.Display(enabled);
         }
         if (change.Signal == HardwareSignal.HeadsetSidetone)
         {
-            if (cloud.Sidetone is null || sidetone.Checked == cloud.Sidetone)
-                SetCheck(sidetone, enabled);
             cloud = cloud with { Sidetone = enabled };
+            sidetone.Display(enabled);
         }
     }
 

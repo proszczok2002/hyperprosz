@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+
 namespace HyperProsz;
 
 internal static class Program
@@ -22,9 +25,11 @@ internal static class Program
             return;
 
         ApplicationConfiguration.Initialize();
-        string installation = UpdateInstaller.InstallationId(Environment.ProcessPath!);
-        using var instance = new Mutex(true, $@"Local\HyperProsz.Instance.{installation}", out bool first);
-        if (!first)
+        string executable = Environment.ProcessPath!;
+        // Keep the shared name from 0.4 and the installation-scoped name used by 1.0 and 1.01.
+        using var sessionInstance = new Mutex(true, @"Local\hyperprosz-a9cdf489-913d-4b65-85c0-8035016010c5", out bool firstInSession);
+        using var installInstance = new Mutex(true, InstallationMutexName(executable), out bool firstInFolder);
+        if (!firstInSession || !firstInFolder || (!updateRestart && OtherInstallationIsRunning(executable)))
         {
             if (!startHidden)
             {
@@ -94,5 +99,37 @@ internal static class Program
             startHidden = false;
             checkAtStartup = false;
         } while (true);
+    }
+
+    private static string InstallationMutexName(string executable) =>
+        $@"Local\HyperProsz.Instance.{UpdateInstaller.InstallationId(executable)}";
+
+    private static bool OtherInstallationIsRunning(string currentPath)
+    {
+        using var current = Process.GetCurrentProcess();
+        bool found = false;
+        foreach (var copy in Process.GetProcessesByName(ProductInfo.Name))
+        {
+            using (copy)
+            {
+                if (found || copy.Id == current.Id)
+                    continue;
+                try
+                {
+                    if (copy.SessionId == current.SessionId && copy.MainModule?.FileName is { } otherPath &&
+                        !string.Equals(otherPath, currentPath, StringComparison.OrdinalIgnoreCase) &&
+                        Mutex.TryOpenExisting(InstallationMutexName(otherPath), out var existing))
+                    {
+                        existing.Dispose();
+                        found = true;
+                    }
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    // The process may have just exited or belong to another Windows account.
+                }
+            }
+        }
+        return found;
     }
 }

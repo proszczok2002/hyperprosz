@@ -14,6 +14,11 @@ internal static class Program
         Console.OutputEncoding = Encoding.UTF8;
         try
         {
+            if (args is ["--immediate-toggles"])
+            {
+                ImmediateToggleAudit.Run();
+                return 0;
+            }
             if (args is ["--update-timer"])
             {
                 UpdateAudit.RunBackgroundTimer();
@@ -163,10 +168,11 @@ internal static class Program
         Check(preferences.SelectText(batch) == expected, "Osobne filtrowanie podsłuchu i poziomu QuadCast 2");
         Check(preferences.WithEnabled(false).SelectText(batch) == "", "Wyłączenie globalne zatrzymuje automatyczną mowę");
 
-        Check(!new AnnouncementPreferences().Includes(HardwareSignal.HeadsetVolume) &&
-              new AnnouncementPreferences().Includes(HardwareSignal.HeadsetInput) &&
-              new AnnouncementPreferences().Includes(HardwareSignal.QuadCastInput),
-              "Domyślnie cicha tylko głośność odtwarzania słuchawek");
+        var defaultAnnouncements = new AnnouncementPreferences();
+        Check(Enum.GetValues<HardwareSignal>().Count(defaultAnnouncements.Includes) == 4 &&
+              defaultAnnouncements.Includes(HardwareSignal.QuadCastInput) && defaultAnnouncements.Includes(HardwareSignal.QuadCastPattern) &&
+              defaultAnnouncements.Includes(HardwareSignal.QuadCastTouchMute) && defaultAnnouncements.Includes(HardwareSignal.QuadCastInputMute),
+              "Domyślnie wyłączone wszystkie komunikaty słuchawek, włączone cztery QuadCast 2");
 
         string directory = Path.Combine(AppContext.BaseDirectory, $"portable-check-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -204,7 +210,8 @@ internal static class Program
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled &&
-                  partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput),
+                  partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
+                  !partial.Announcements.Includes(HardwareSignal.HeadsetMicrophone) && !partial.Announcements.Includes(HardwareSignal.HeadsetInput),
                   "Wielkość liter, brakujące pola i pierwszeństwo istniejącego config.ini");
 
             Check(new AppSettings().UpdateIntervalMinutes == 5, "Domyślny odstęp pięciu minut");
@@ -315,6 +322,20 @@ internal static class Program
         CheckInterface(UiLanguage.English);
         SetLanguage(UiLanguage.Polish);
         AppAppearance.ConfigureNative(AppTheme.Light);
+        using var hardwareToggle = new DeviceCheckBox("Próba sprzętu");
+        var requests = new List<bool>();
+        hardwareToggle.ChangeRequested += changed =>
+        {
+            requests.Add(changed);
+            return Task.CompletedTask;
+        };
+        hardwareToggle.Display(true);
+        hardwareToggle.Display(false);
+        hardwareToggle.Checked = true;
+        hardwareToggle.Display(null);
+        Check(requests.SequenceEqual([true]) && !hardwareToggle.Enabled &&
+            hardwareToggle.CheckState == CheckState.Indeterminate,
+            "Tylko działanie użytkownika wywołuje zapis, a odczyt urządzenia i brak odczytu są bezpieczne");
         using var light = new SettingsDialog(new AppSettings { Theme = AppTheme.Light });
         Check(light.BackColor == SystemColors.Control && light.ForeColor == SystemColors.ControlText,
             "Jasny motyw korzysta z kolorów Windows");
@@ -347,6 +368,9 @@ internal static class Program
                 throw new InvalidOperationException($"Brak dostępnej nazwy lub miejsca w obiegu Tab. Typ {control.GetType().Name}, tekst {control.Text}.");
         }
         Check(namedInputs.Length >= 30, $"Nazwy dostępności i TabStop dla {namedInputs.Length} pól, {lang}");
+        Check(complete.OfType<CheckBox>().All(check => check is DeviceCheckBox) &&
+            complete.OfType<DeviceCheckBox>().Count() == 7,
+            $"Wszystkie siedem przełączników sprzętu stosuje zmianę od razu, {lang}");
         Check(complete.OfType<TextBox>().All(box => box.ReadOnly), "Odczyty statusu mają pole tekstowe tylko do odczytu");
 
         var common = form.MainMenuStrip!.Items.Cast<ToolStripItem>().Select(item => item.Text)
@@ -366,7 +390,7 @@ internal static class Program
         Check(shortcuts.Contains(Keys.F5) && shortcuts.Contains(Keys.F1) && shortcuts.Contains(Keys.F7) &&
               shortcuts.Contains(Keys.Control | Keys.O), "Skróty F5, F7, F1 i Ctrl+O w menu");
 
-        var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj ustawienia słuchawek", "Apply headset settings"));
+        var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj czas wyłączenia słuchawek", "Apply headset power-off time"));
         var battery = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Stan słuchawek", "Headset status"));
         var time = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Wyłącz po bezczynności", "Power off when idle"));
         Check(!apply.Enabled && battery.Text.Contains(T("Podłącz odbiornik", "Connect the Cloud")), "Tryb bez odbiornika");
@@ -404,7 +428,8 @@ internal static class Program
             $"Wsparcie i kontakt jak w XMLatorze. Nazwy, Tab, fokus i Escape, {lang}");
         using var settings = new SettingsDialog(new AppSettings
         {
-            Announcements = new(excluded: [HardwareSignal.HeadsetVolume, HardwareSignal.QuadCastPattern])
+            Announcements = new(excluded: Enum.GetValues<HardwareSignal>()
+                .Where(signal => !AnnouncementPreferences.EnabledByDefault(signal) || signal == HardwareSignal.QuadCastPattern))
         }, checkUpdate: _ => Task.FromResult<ReleaseUpdate?>(null));
         settings.CreateControl();
         var settingsTabs = Descendants(settings).OfType<TabControl>().Single();
@@ -453,7 +478,9 @@ internal static class Program
             .SequenceEqual(Enumerable.Range(0, Descendants(page).OfType<CheckBox>().Count()))),
             $"Kolejność Tab w obu kartach ustawień komunikatów, {lang}");
         var volume = options.Single(box => box.Text == T("Głośność słuchawek", "Headset playback volume"));
-        Check(!volume.Checked, $"Domyślnie wyłączony komunikat głośności na karcie słuchawek, {lang}");
+        var headsetOptions = Descendants(pages[1]).OfType<CheckBox>().ToArray();
+        Check(headsetOptions.Length == 11 && headsetOptions.All(box => !box.Checked),
+            $"Wszystkie komunikaty na karcie słuchawek domyślnie odznaczone, {lang}");
         volume.Checked = true;
         options.Single(item => item.Text == T("Charakterystyka kierunkowa", "Polar pattern")).Checked = true;
         options.Single(item => item.Text == T("Podsłuch mikrofonu", "Microphone sidetone")).Checked = false;

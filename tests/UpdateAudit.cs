@@ -109,6 +109,7 @@ internal static class UpdateAudit
                 await Task.Delay(1600, cancellation);
                 app.Refresh();
                 Require(!app.HasExited && app.MainWindowHandle == 0, "Windows startup runs without a main window.");
+                await CheckSecondCopyAsync(target, candidate, config, Path.Combine(folder, "legacy-startup"), cancellation);
                 Require(!worker.HasExited && File.Exists(staged) && FileHash(target) == FileHash(previous),
                     "The updater waits for the running EXE before replacing it.");
                 app.Kill();
@@ -126,6 +127,7 @@ internal static class UpdateAudit
                     "The replacement starts in the notification area, preserves the exact INI and removes staging files.");
             }
             Console.WriteLine($"OK  {ProductInfo.FormatReleaseVersion(older)} → {ProductInfo.FormatReleaseVersion(version)}. Nowy proces wystartował w zasobniku. Zachowano config.ini bajt w bajt.");
+            await CheckSecondCopyAsync(target, candidate, config, Path.Combine(folder, "second-copy"), cancellation);
             StopFixture(target);
 
             if (!published)
@@ -178,6 +180,34 @@ internal static class UpdateAudit
         Application.Run(context);
         if (failure is not null)
             throw new InvalidOperationException("Background update timer audit failed.", failure);
+    }
+
+    private static async Task CheckSecondCopyAsync(string installed, string candidate, string config,
+        string folder, CancellationToken cancellation)
+    {
+        using var first = FindFixture(installed) ?? throw new InvalidOperationException("Pierwsza kopia przestała działać.");
+        Directory.CreateDirectory(folder);
+        string secondExe = Path.Combine(folder, UpdateService.AssetName);
+        File.Copy(candidate, secondExe);
+        File.Copy(config, Path.Combine(folder, "config.ini"));
+        using var second = Process.Start(new ProcessStartInfo(secondExe, WindowsStartup.Argument) { UseShellExecute = false })!;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        try
+        {
+            await second.WaitForExitAsync(deadline.Token);
+            Require(second.ExitCode == 0 && !first.HasExited,
+                "Windows startup must not launch a second copy from another folder.");
+            Console.WriteLine("OK  Druga kopia z innego folderu zakończyła się bez otwarcia okna. Pierwsza działa dalej w zasobniku.");
+        }
+        finally
+        {
+            if (!second.HasExited)
+            {
+                second.Kill();
+                Require(second.WaitForExit(6000), "Próbna druga kopia została zamknięta.");
+            }
+        }
     }
 
     private static async Task CheckRollback(string target, string previous, string config, string configHash,
