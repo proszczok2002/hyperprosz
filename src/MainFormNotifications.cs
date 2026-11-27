@@ -11,7 +11,8 @@ internal sealed partial class MainForm
 
     private readonly DeviceCheckBox quadMute = Check(T("Wycisz &sprzętowo mikrofon", "Hardware &mute for microphone"));
     private readonly ComboBox quadPattern = Choices();
-    private readonly Button applyQuad = Push(T("Zastosuj charakterystykę &QuadCast 2", "Apply &QuadCast 2 polar pattern"));
+    private readonly DeviceEdit<QuadPolarPattern> quadPatternEdit;
+    private readonly Button applyQuad = Push(T("Zastosuj ustawienia &QuadCast 2", "Apply &QuadCast 2 settings"));
     private QuadSettings quad = new();
     private bool writingQuad;
     private bool writingHeadset;
@@ -41,67 +42,62 @@ internal sealed partial class MainForm
         foreach (var pattern in Enum.GetValues<QuadPolarPattern>())
             quadPattern.Items.Add(new PatternOption(pattern));
         AddField(grid, T("&Charakterystyka kierunkowa", "&Polar pattern"), quadPattern);
+        WhenChoiceChanges(quadPattern, () =>
+        {
+            if (quadPattern.SelectedItem is PatternOption choice && quadPatternEdit.Edit(choice.Pattern))
+                QueueLiveChange(HardwareSignal.QuadCastPattern, () => ApplyQuadAsync(HardwareSignal.QuadCastPattern));
+        });
         Add(grid, quadMute);
-        quadMute.ChangeRequested += value => ApplyToggleAsync(quadMute, quad.Muted, value,
-            () => WriteQuadAsync(null, value));
+        quadMute.Edited += () => QueueLiveChange(HardwareSignal.QuadCastTouchMute, () => ApplyQuadAsync(HardwareSignal.QuadCastTouchMute));
         Add(grid, applyQuad);
         applyQuad.Click += async (_, _) => await ApplyQuadAsync();
-        DisplayQuadSettings(new(), preserveEdits: false);
+        DisplayQuadSettings(new());
     }
 
-    private void DisplayQuadSettings(QuadSettings state, bool preserveEdits)
+    private void DisplayQuadSettings(QuadSettings state, bool completed = false)
     {
-        bool changingPattern = preserveEdits && quadPattern.SelectedItem is PatternOption selection
-            && selection.Pattern != quad.Pattern;
         quad = state;
-        if (!changingPattern || state.Pattern is null)
-            quadPattern.SelectedIndex = state.Pattern is { } pattern ? (int)pattern : -1;
-        quadMute.Display(state.Muted);
-
-        quadPattern.Enabled = state.Pattern is not null;
-        applyQuad.Enabled = state.Pattern is not null;
+        quadPatternEdit.Display(state.Pattern, completed);
+        quadMute.Display(state.Muted, completed);
+        applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
         DisplayQuadCastMute(state.Muted);
         UpdateTrayTooltip();
     }
 
-    private Task ApplyQuadAsync()
+    private Task ApplyQuadAsync(HardwareSignal? only = null) => WorkAsync("", async () =>
     {
-        QuadPolarPattern? pattern = quadPattern.SelectedItem is PatternOption chosen && chosen.Pattern != quad.Pattern
-            ? chosen.Pattern : null;
-        if (pattern is null)
+        var pattern = only is null or HardwareSignal.QuadCastPattern ? quadPatternEdit.BeginWrite() : null;
+        var mute = only is null or HardwareSignal.QuadCastTouchMute ? quadMute.BeginWrite() : null;
+        if (pattern is null && mute is null)
         {
-            Report(T("Brak zmian do zapisania.", "No changes to save."));
-            return Task.CompletedTask;
+            if (only is null)
+                ReportDeviceChanges([]);
+            return;
         }
 
-        return WriteQuadAsync(pattern, null);
-    }
-
-    private Task WriteQuadAsync(QuadPolarPattern? pattern, bool? mute) =>
-        WorkAsync(T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings."), async () =>
+        result.Text = T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings.");
+        writingQuad = true;
+        try
         {
-            writingQuad = true;
-            try
-            {
-                var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token));
-                DisplayQuadSettings(state, preserveEdits: pattern is null);
-                UpdateQuadAnnouncements(state, announce: false);
-                var changes = new List<HardwareMessage>();
-                if (state.Pattern is { } current && pattern is not null)
-                    changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)current));
-                if (mute is not null)
-                    changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, state.Muted == true ? 1 : 0));
-                ReportDeviceChanges(changes);
-            }
-            catch (Exception error) when (DeviceError(error))
-            {
-                var errors = new List<string> { error.Message };
-                DisplayQuadSettings(await TryReadAsync(() => QuadCastController.ReadAsync(closing.Token), errors, new QuadSettings()),
-                    preserveEdits: pattern is null);
-                Report(string.Join(" ", errors), error: true);
-            }
-            finally { writingQuad = false; }
-        });
+            var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token));
+            DisplayQuadSettings(state, completed: true);
+            UpdateQuadAnnouncements(state, announce: false);
+            var changes = new List<HardwareMessage>();
+            if (state.Pattern is { } current && pattern is not null)
+                changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)current));
+            if (state.Muted is { } muted && mute is not null)
+                changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, muted ? 1 : 0));
+            ReportDeviceChanges(changes);
+        }
+        catch (Exception error) when (DeviceError(error))
+        {
+            var errors = new List<string> { error.Message };
+            DisplayQuadSettings(await TryReadAsync(() => QuadCastController.ReadAsync(closing.Token), errors, new QuadSettings()),
+                completed: true);
+            Report(string.Join(" ", errors), error: true);
+        }
+        finally { writingQuad = false; }
+    });
 
     private void StartMonitoring(CancellationToken cancellation)
     {
@@ -137,7 +133,7 @@ internal sealed partial class MainForm
 
         _ = Task.Run(() => QuadCastController.ListenAsync((state, announce) => Post(() =>
         {
-            DisplayQuadSettings(state, preserveEdits: true);
+            DisplayQuadSettings(state);
             UpdateQuadAnnouncements(state, announce && !writingQuad);
         }, cancellation), cancellation), cancellation);
 
@@ -146,7 +142,7 @@ internal sealed partial class MainForm
             var current = update.Signal == HardwareSignal.QuadCastPattern
                 ? quad with { Pattern = (QuadPolarPattern?)update.Value }
                 : quad with { Muted = update.Value == 1 };
-            DisplayQuadSettings(current, preserveEdits: true);
+            DisplayQuadSettings(current);
             Stage(update with { Announce = !writingQuad });
         }, cancellation), cancellation), cancellation);
 

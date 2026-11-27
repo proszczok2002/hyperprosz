@@ -11,19 +11,21 @@ Przenośny program dla Windows do obsługi słuchawek HyperX Cloud III S Wireles
 1. Zapisz `hyperprosz.exe` w katalogu, w którym możesz zapisywać pliki. Pakiet jest samodzielny i przeznaczony dla 64-bitowego Windows na procesorach x64.
 2. Podłącz odbiornik USB Cloud III S Wireless i ustaw w słuchawkach tryb 2,4 GHz. QuadCast 2 podłącz przez USB.
 3. Otwórz EXE. Przy pierwszym uruchomieniu program tworzy `config.ini` obok siebie. Przenoś oba pliki razem, żeby zabrać ustawienia.
-4. **F5** odświeża stan. **Ctrl+Tab** zmienia zakładkę, **Tab** i **Shift+Tab** przechodzą między polami, **F6** ustawia fokus na komunikacie, a **F7** odczytuje ostatnią zmianę sprzętu. **F1** otwiera pomoc.
+4. **F5** odświeża stan. Strzałki na liście kart i **Ctrl+Tab** zmieniają zakładkę. **Tab** i **Shift+Tab** przechodzą między polami, **F6** ustawia fokus na komunikacie, a **F7** odczytuje ostatnią zmianę sprzętu. **F1** otwiera pomoc.
 
 ## Sprzęt
 
-**Słuchawki** pokazują połączenie, baterię i ładowanie. Możesz zmienić sprzętowe wyciszenie mikrofonu, podsłuch, głos lub tony oraz czas automatycznego wyłączenia. W sekcji Windows ustawisz głośność i wyciszenie wyjścia oraz poziom i wyciszenie wejścia. Pola do zaznaczania, w tym wyciszenia, podsłuch i komunikaty głosowe, stosują zmianę od razu. Poziomy i czas wyłączenia zatwierdzasz przyciskiem **Zastosuj**.
+**Stosuj zmiany ustawień w locie** jest nad zakładkami i domyślnie jest zaznaczone. Obejmuje ustawienia słuchawek, mikrofonu i korektora. Wpisaną liczbę zatwierdź klawiszem **Enter** albo przejściem do następnego pola. Po odznaczeniu pola używaj **Zastosuj** w wybranej grupie. Ponowne zaznaczenie włącza zapis kolejnych zmian. Tryb zapisuje się w `config.ini`.
 
-**Korektor** ma 10 pasm od 32 Hz do 16 kHz, trzy profile startowe, zapis i wczytanie własnego profilu JSON oraz wysłanie profilu płaskiego. Słuchawki udostępniają zapis pasm.
+**Słuchawki** pokazują połączenie, baterię i ładowanie. Możesz zmienić sprzętowe wyciszenie mikrofonu, podsłuch, głos lub tony oraz czas automatycznego wyłączenia. W sekcji Windows ustawisz głośność i wyciszenie wyjścia oraz poziom i wyciszenie wejścia.
 
-**QuadCast 2** pokazuje charakterystykę i sprzętowe wyciszenie. Możesz wybrać tryb kardioidalny, dookólny, stereo lub dwukierunkowy oraz sterować wyciszeniem sprzętowym, poziomem wejścia i odrębnym wyciszeniem Windows. Pola wyciszenia stosują zmianę od razu, a charakterystykę i poziom zatwierdzasz odpowiednim przyciskiem **Zastosuj**. [Zakres obsługi i źródła](BADANIE.md)
+**Korektor** ma 10 pasm od 32 Hz do 16 kHz, trzy profile startowe, zapis i wczytanie własnego profilu JSON oraz wysłanie profilu płaskiego. Przy zmianie pasma lub wczytaniu profilu tryb w locie wysyła cały profil z edytora.
+
+**QuadCast 2** pokazuje charakterystykę i sprzętowe wyciszenie. Możesz wybrać tryb kardioidalny, dookólny, stereo lub dwukierunkowy oraz sterować wyciszeniem sprzętowym, poziomem wejścia i odrębnym wyciszeniem Windows. [Zakres obsługi i źródła](BADANIE.md)
 
 ## Ustawienia i NVDA
 
-Wybierz **Ustawienia…**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, autostart i odczyt stanu zasobnika. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
+Wybierz **Ustawienia…**. Zmiany w tym oknie zatwierdzasz przyciskiem **Zapisz**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, autostart i odczyt stanu zasobnika. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
 
 Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. W nowych ustawieniach wszystkie komunikaty słuchawek są odznaczone. Z istniejącego INI aplikacja odczytuje zapisane wybory. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
 

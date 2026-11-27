@@ -14,6 +14,7 @@ internal sealed record AppSettings
     public UiLanguage Language { get; init; } = UiLanguage.Polish;
     public AppTheme Theme { get; init; } = AppTheme.Dark;
     public bool StartWithWindows { get; init; }
+    public bool ApplyDeviceChangesImmediately { get; init; } = true;
     public bool SpeakTrayStatus { get; init; } = true;
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
@@ -80,6 +81,7 @@ internal sealed record AppSettings
             },
             StartWithWindows = Flag("Interface.StartWithWindows", false),
             SpeakTrayStatus = Flag("NVDA.TrayStatusOnHover", true),
+            ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
             AutomaticUpdates = Flag("Updates.Automatic", true),
             UpdateIntervalMinutes = ReadUpdateInterval(Value("Updates.IntervalMinutes"), Value("Updates.IntervalDays")),
             LastUpdateCheck = DateTimeOffset.TryParseExact(Value("Updates.LastCheckUtc"), "O", CultureInfo.InvariantCulture,
@@ -117,6 +119,9 @@ internal sealed record AppSettings
             $"Language={language}",
             $"Theme={Theme.ToString().ToLowerInvariant()}",
             $"StartWithWindows={Flag(StartWithWindows)}",
+            "",
+            "[Devices]",
+            $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",
             "",
             "[NVDA]",
             $"Enabled={Flag(Announcements.Enabled)}",

@@ -2,6 +2,7 @@ namespace HyperProsz;
 
 internal sealed class SettingsDialog : Form
 {
+    private readonly AppSettings initial;
     private readonly Dictionary<HardwareSignal, CheckBox> boxes = [];
     private readonly ComboBox language;
     private readonly ComboBox theme;
@@ -17,6 +18,7 @@ internal sealed class SettingsDialog : Form
     public SettingsDialog(AppSettings settings, bool notifications = false,
         Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null)
     {
+        initial = settings;
         Text = T("Ustawienia hyperprosz", "hyperprosz settings");
         AccessibleName = Text;
         Font = SystemFonts.MessageBoxFont;
@@ -26,7 +28,7 @@ internal sealed class SettingsDialog : Form
         ClientSize = new Size(570, 425);
         ShowInTaskbar = false;
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, AccessibleName = T("Sekcje ustawień", "Settings sections"), TabIndex = 0 };
+        var tabs = new NativeTabs { Dock = DockStyle.Fill, TabIndex = 0 };
         var general = new TabPage(T("Ogólne", "General"));
         var fields = Fields(general);
         language = Choice(fields, T("Język &interfejsu", "&Interface language"), (int)settings.Language,
@@ -144,7 +146,7 @@ internal sealed class SettingsDialog : Form
         AppAppearance.Apply(this, settings.Theme);
     }
 
-    public AppSettings Selection => new()
+    public AppSettings Selection => initial with
     {
         Language = (UiLanguage)language.SelectedIndex,
         Theme = (AppTheme)theme.SelectedIndex,

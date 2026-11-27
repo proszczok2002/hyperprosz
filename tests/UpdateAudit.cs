@@ -17,7 +17,7 @@ internal static class UpdateAudit
                 browser_download_url = address ?? $"{UpdateService.Repository}/releases/download/{tag}/hyperprosz.exe" } }
         });
 
-    internal static async Task RunAsync(string previous, string candidate, string work, bool published)
+    internal static async Task RunAsync(string previous, string candidate, string work, bool published, bool downloadOnly)
     {
         string folder = Path.GetFullPath(work);
         Directory.CreateDirectory(folder);
@@ -102,6 +102,17 @@ internal static class UpdateAudit
             Require(progress.Values.SequenceEqual(Enumerable.Range(0, 101)) && FileHash(staged) == digest,
                 "The downloaded executable matches the verified package and reports progress.");
             Console.WriteLine($"OK  {(published ? "GitHub publiczny" : "Serwer testowy")}: {release.Version}, {release.Size} bajtów, SHA-256 {digest}.");
+
+            if (downloadOnly)
+            {
+                File.Delete(staged);
+                Require(FileHash(target) == FileHash(previous) && FileHash(config) == originalConfig,
+                    "The test download leaves the installed executable and INI intact.");
+                Console.WriteLine("OK  Zweryfikowano pobieranie przy uruchomionej kopii użytkownika. Testowe EXE i INI pozostały bez zmian.");
+                if (!published)
+                    await CheckRollback(rollbackTarget, previous, config, originalConfig, release, cancellation);
+                return;
+            }
 
             using (var app = Process.Start(new ProcessStartInfo(target, WindowsStartup.Argument) { UseShellExecute = false })!)
             using (var worker = StartWorker(target, staged, release, app))

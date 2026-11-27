@@ -24,9 +24,12 @@ internal static class Program
                 UpdateAudit.RunBackgroundTimer();
                 return 0;
             }
-            if (args is ["--update-audit" or "--published-update", string previous, string candidate, string folder])
+            if (args is ["--update-audit" or "--published-update" or "--update-download" or "--published-download",
+                string previous, string candidate, string folder])
             {
-                UpdateAudit.RunAsync(previous, candidate, folder, published: args[0] == "--published-update").GetAwaiter().GetResult();
+                UpdateAudit.RunAsync(previous, candidate, folder,
+                    published: args[0] is "--published-update" or "--published-download",
+                    downloadOnly: args[0] is "--update-download" or "--published-download").GetAwaiter().GetResult();
                 return 0;
             }
             if (args.Contains("--quad-listen"))
@@ -182,7 +185,7 @@ internal static class Program
         {
             var defaults = AppSettings.LoadOrCreate(path);
             Check(File.Exists(path) && defaults.Language == UiLanguage.Polish && defaults.Theme == AppTheme.Dark &&
-                  !defaults.StartWithWindows && defaults.SpeakTrayStatus, "Pierwsze uruchomienie tworzy przenośny config.ini");
+                  !defaults.StartWithWindows && defaults.SpeakTrayStatus && defaults.ApplyDeviceChangesImmediately, "Pierwsze uruchomienie tworzy przenośny config.ini");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
                   !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
             var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
@@ -190,6 +193,7 @@ internal static class Program
             {
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true, SpeakTrayStatus = false,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
+                ApplyDeviceChangesImmediately = false,
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
@@ -198,6 +202,7 @@ internal static class Program
                   saved.StartWithWindows && !saved.SpeakTrayStatus, "Ponowny odczyt języka, motywu, autostartu i odczytu zasobnika");
             Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
+            Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
             File.Delete(path);
@@ -209,7 +214,7 @@ internal static class Program
                   "Migracja dawnych wyborów, wyłączenie głośności i zachowany plik źródłowy");
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
-            Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled &&
+            Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled && partial.ApplyDeviceChangesImmediately &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
                   !partial.Announcements.Includes(HardwareSignal.HeadsetMicrophone) && !partial.Announcements.Includes(HardwareSignal.HeadsetInput),
                   "Wielkość liter, brakujące pola i pierwszeństwo istniejącego config.ini");
@@ -324,11 +329,7 @@ internal static class Program
         AppAppearance.ConfigureNative(AppTheme.Light);
         using var hardwareToggle = new DeviceCheckBox("Próba sprzętu");
         var requests = new List<bool>();
-        hardwareToggle.ChangeRequested += changed =>
-        {
-            requests.Add(changed);
-            return Task.CompletedTask;
-        };
+        hardwareToggle.Edited += () => requests.Add(hardwareToggle.Checked);
         hardwareToggle.Display(true);
         hardwareToggle.Display(false);
         hardwareToggle.Checked = true;
@@ -336,6 +337,20 @@ internal static class Program
         Check(requests.SequenceEqual([true]) && !hardwareToggle.Enabled &&
             hardwareToggle.CheckState == CheckState.Indeterminate,
             "Tylko działanie użytkownika wywołuje zapis, a odczyt urządzenia i brak odczytu są bezpieczne");
+        int? shown = null;
+        var field = new DeviceEdit<int>(value => shown = value);
+        field.Display(20);
+        field.Edit(30);
+        Check(field.BeginWrite() == 30, "Zapis bierze wartość zmienioną przez użytkownika");
+        field.Edit(20);
+        field.Display(20);
+        field.Display(30, completed: true);
+        Check(shown == 20 && field.BeginWrite() == 20, "Odczyt starszego zapisu zachowuje najnowszą zmianę");
+        field.Display(20, completed: true);
+        field.Edit(40);
+        field.Display(null);
+        field.Display(20);
+        Check(shown == 20 && field.BeginWrite() is null, "Odłączenie urządzenia czyści oczekującą zmianę");
         using var light = new SettingsDialog(new AppSettings { Theme = AppTheme.Light });
         Check(light.BackColor == SystemColors.Control && light.ForeColor == SystemColors.ControlText,
             "Jasny motyw korzysta z kolorów Windows");
@@ -355,9 +370,8 @@ internal static class Program
             $"Wersja w nazwie okna, tooltipie i mowie zasobnika oraz wspólna ikona, {lang}");
         var complete = Descendants(form).ToArray();
         var tabs = complete.OfType<TabControl>().Single();
-        Check(tabs.AccessibleName == T("Sekcje hyperprosz", "hyperprosz sections") && tabs.TabPages.Cast<TabPage>()
-            .Select(page => page.Text).SequenceEqual([T("Słuchawki", "Headset"), T("Korektor", "Equalizer"), "QuadCast 2"]),
-            $"Trzy nazwane zakładki w języku {lang}");
+        Check(NativeTabAudit.HasNativeHeaders(tabs, [T("Słuchawki", "Headset"), T("Korektor", "Equalizer"), "QuadCast 2"]),
+            $"Natywne nazwy, role i wybór trzech zakładek dostępne dla czytnika, {lang}");
         Check(form.BackColor == (SystemInformation.HighContrast ? SystemColors.Control : AppAppearance.DarkSurface) &&
             form.ForeColor == (SystemInformation.HighContrast ? SystemColors.ControlText : AppAppearance.DarkText),
             $"Paleta XMLatora i poszanowanie wysokiego kontrastu, {lang}");
@@ -368,9 +382,13 @@ internal static class Program
                 throw new InvalidOperationException($"Brak dostępnej nazwy lub miejsca w obiegu Tab. Typ {control.GetType().Name}, tekst {control.Text}.");
         }
         Check(namedInputs.Length >= 30, $"Nazwy dostępności i TabStop dla {namedInputs.Length} pól, {lang}");
-        Check(complete.OfType<CheckBox>().All(check => check is DeviceCheckBox) &&
-            complete.OfType<DeviceCheckBox>().Count() == 7,
-            $"Wszystkie siedem przełączników sprzętu stosuje zmianę od razu, {lang}");
+        var live = complete.OfType<CheckBox>().Single(check => check is not DeviceCheckBox);
+        Check(complete.OfType<DeviceCheckBox>().Count() == 7 && live.Checked && live.Parent == tabs.Parent &&
+            live.TabIndex + 1 == tabs.TabIndex && live.AccessibilityObject.Name == T("Stosuj zmiany ustawień w locie",
+                "Apply device settings as you change them"),
+            $"Nazwane i domyślne stosowanie w locie w obiegu Tab przed zakładkami, {lang}");
+        live.Checked = false;
+        Check(!form.Settings.ApplyDeviceChangesImmediately, $"Przełącznik w głównym oknie ustawia tryb ręczny, {lang}");
         Check(complete.OfType<TextBox>().All(box => box.ReadOnly), "Odczyty statusu mają pole tekstowe tylko do odczytu");
 
         var common = form.MainMenuStrip!.Items.Cast<ToolStripItem>().Select(item => item.Text)
@@ -390,7 +408,7 @@ internal static class Program
         Check(shortcuts.Contains(Keys.F5) && shortcuts.Contains(Keys.F1) && shortcuts.Contains(Keys.F7) &&
               shortcuts.Contains(Keys.Control | Keys.O), "Skróty F5, F7, F1 i Ctrl+O w menu");
 
-        var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj czas wyłączenia słuchawek", "Apply headset power-off time"));
+        var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj ustawienia słuchawek", "Apply headset settings"));
         var battery = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Stan słuchawek", "Headset status"));
         var time = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Wyłącz po bezczynności", "Power off when idle"));
         Check(!apply.Enabled && battery.Text.Contains(T("Podłącz odbiornik", "Connect the Cloud")), "Tryb bez odbiornika");
@@ -399,6 +417,23 @@ internal static class Program
         form.DisplayCloud(new(0x06be, true, 83, 1, true, false, true, 1800));
         Check(apply.Enabled && battery.Text.Contains("83%") && battery.Text.Contains(T("Ładowanie", "Charging")) &&
             time.Text == T("30 minut", "30 minutes"), "Stan połączonych słuchawek i dostępność zapisu");
+        var pending = (Dictionary<HardwareSignal, Func<Task>>)typeof(MainForm)
+            .GetField("liveChanges", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(form)!;
+        live.Checked = true;
+        var eq = Descendants(tabs.TabPages[1]).ToArray();
+        var preset = eq.OfType<ComboBox>().Single();
+        var bands = eq.OfType<NumericUpDown>().ToArray();
+        Check(pending.Count == 0, $"Odczyt i włączenie trybu bez samoczynnego zapisu, {lang}");
+        preset.SelectedIndex = 1;
+        bands[0].Value = 4m;
+        Check(bands.Take(4).Select(band => band.Value).SequenceEqual([4m, 4m, 3m, 1m]) &&
+            pending.Keys.SequenceEqual([HardwareSignal.HeadsetEqualizer]),
+            $"Profil i kolejne zmiany pasm czekają na jedno wysłanie razem, {lang}");
+        live.Checked = false;
+        preset.SelectedIndex = 2;
+        Check(bands[0].Value == -3m && pending.Count == 0,
+            $"Tryb ręczny pozostawia profil w edytorze i wstrzymuje oczekujące wysłanie, {lang}");
         Check(complete.OfType<NumericUpDown>().Count(box => box.AccessibleName?.StartsWith(T("Pasmo ", "Band ")) == true &&
             box.Minimum == -8 && box.Maximum == 8 && box.DecimalPlaces == 2) == 10, "Dziesięć nazwanych pól korektora");
         var touch = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Wyciszenie sprzętowe QuadCast 2", "QuadCast 2 hardware mute"));
@@ -428,14 +463,18 @@ internal static class Program
             $"Wsparcie i kontakt jak w XMLatorze. Nazwy, Tab, fokus i Escape, {lang}");
         using var settings = new SettingsDialog(new AppSettings
         {
+            ApplyDeviceChangesImmediately = false,
             Announcements = new(excluded: Enum.GetValues<HardwareSignal>()
                 .Where(signal => !AnnouncementPreferences.EnabledByDefault(signal) || signal == HardwareSignal.QuadCastPattern))
         }, checkUpdate: _ => Task.FromResult<ReleaseUpdate?>(null));
         settings.CreateControl();
         var settingsTabs = Descendants(settings).OfType<TabControl>().Single();
         var pages = settingsTabs.TabPages.Cast<TabPage>().ToArray();
-        Check(pages.Select(item => item.Text).SequenceEqual([T("Ogólne", "General"), T("Słuchawki Cloud III S", "Cloud III S headset"),
-            T("Mikrofon QuadCast 2", "QuadCast 2 microphone")]), $"Karta ogólna i dwie karty komunikatów, {lang}");
+        Check(NativeTabAudit.HasNativeHeaders(settingsTabs, [T("Ogólne", "General"), T("Słuchawki Cloud III S", "Cloud III S headset"),
+            T("Mikrofon QuadCast 2", "QuadCast 2 microphone")]), $"Natywne karty w oknie Ustawienia, {lang}");
+        Check(!settings.Selection.ApplyDeviceChangesImmediately &&
+            Descendants(settings).OfType<CheckBox>().All(box => box.AccessibleName != live.AccessibleName),
+            $"Zapis ustawień aplikacji zachowuje tryb ustawiony w głównym oknie, {lang}");
         var general = pages[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.Cast<Control>()
             .Where(control => control is ComboBox or CheckBox).ToArray();
         var updates = Descendants(pages[0]).OfType<GroupBox>().Single();

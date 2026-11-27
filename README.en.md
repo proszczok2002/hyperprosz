@@ -11,19 +11,21 @@ A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX Qu
 1. Save `hyperprosz.exe` in a writable folder. The standalone package is for 64-bit Windows on x64 processors.
 2. Connect the Cloud III S Wireless USB receiver and select 2.4 GHz mode on the headset. Connect the QuadCast 2 through USB.
 3. Open the EXE. The first run creates `config.ini` next to it. Move the two files together to carry your settings.
-4. **F5** refreshes devices. **Ctrl+Tab** switches tabs, **Tab** and **Shift+Tab** move among controls, **F6** focuses the status message, and **F7** recalls the last device change. **F1** opens keyboard help.
+4. **F5** refreshes devices. Use the arrow keys on the tab list or **Ctrl+Tab** to switch tabs. **Tab** and **Shift+Tab** move among controls, **F6** focuses the status message, and **F7** recalls the last device change. **F1** opens keyboard help.
 
 ## Devices
 
-**Headset** shows the connection, battery and charge status. It controls hardware microphone mute, sidetone, voice prompts or tones, and automatic power-off. The Windows section controls playback volume and mute along with microphone level and mute. Checkboxes apply mute, sidetone and voice prompts immediately. Use the relevant **Apply** button for audio levels and power-off time.
+**Apply device settings as you change them** is above the tabs and is on by default. It covers the headset, microphone and equalizer. Press **Enter** or leave a numeric field to confirm a typed value. Clear the checkbox to use **Apply** in each group. Turning it back on applies subsequent changes. The mode is stored in `config.ini`.
 
-**Equalizer** has ten bands from 32 Hz to 16 kHz, three presets, loading and saving JSON profiles, and a flat reset profile. The headset accepts band writes.
+**Headset** shows the connection, battery and charge status. It controls hardware microphone mute, sidetone, voice prompts or tones, and automatic power-off. The Windows section controls playback volume and mute along with microphone level and mute.
 
-**QuadCast 2** shows its polar pattern and hardware mute state. Select cardioid, omnidirectional, stereo or bidirectional and control hardware mute, Windows input level and separate Windows mute. Mute checkboxes apply immediately. Use **Apply** for the polar pattern and input level. [Device support and sources](BADANIE.en.md)
+**Equalizer** has ten bands from 32 Hz to 16 kHz, three presets, loading and saving JSON profiles, and a flat reset profile. In live mode, changing a band or loading a profile sends the entire profile shown in the editor.
+
+**QuadCast 2** shows its polar pattern and hardware mute state. Select cardioid, omnidirectional, stereo or bidirectional and control hardware mute, Windows input level and separate Windows mute. [Device support and sources](BADANIE.en.md)
 
 ## Settings and NVDA
 
-Open **Settings…**. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
+Open **Settings…**. Use **Save** to confirm changes in this dialog. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
 
 Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. Every headset announcement is off by default in new settings. The app reads any existing selections from the INI. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
 
