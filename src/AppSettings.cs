@@ -6,6 +6,9 @@ internal enum AppTheme { Dark, Light, System }
 
 internal sealed record AppSettings
 {
+    public const int DefaultUpdateIntervalMinutes = 5;
+    public const int MaximumUpdateIntervalMinutes = 30 * 24 * 60;
+
     internal static string PortablePath => Path.Combine(AppContext.BaseDirectory, "config.ini");
 
     public UiLanguage Language { get; init; } = UiLanguage.Polish;
@@ -14,12 +17,19 @@ internal sealed record AppSettings
     public bool SpeakTrayStatus { get; init; } = true;
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
-    public int UpdateIntervalDays { get; init; }
+    public int UpdateIntervalMinutes { get; init; } = DefaultUpdateIntervalMinutes;
     public DateTimeOffset? LastUpdateCheck { get; init; }
 
-    public bool ShouldCheckForUpdates(DateTimeOffset now) => AutomaticUpdates &&
-        (UpdateIntervalDays == 0 || LastUpdateCheck is not DateTimeOffset previous ||
-            previous > now || now - previous >= TimeSpan.FromDays(UpdateIntervalDays));
+    public TimeSpan TimeUntilNextUpdateCheck(DateTimeOffset now, DateTimeOffset? lastAttempt = null)
+    {
+        DateTimeOffset? last = LastUpdateCheck <= now ? LastUpdateCheck : null;
+        if (lastAttempt is { } attempt && attempt <= now && (last is null || attempt > last.Value))
+            last = attempt;
+        if (last is not { } previous)
+            return TimeSpan.Zero;
+        TimeSpan remaining = TimeSpan.FromMinutes(UpdateIntervalMinutes) - (now - previous);
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
 
     public static AppSettings LoadOrCreate(string path, string? legacyPath = null)
     {
@@ -71,8 +81,7 @@ internal sealed record AppSettings
             StartWithWindows = Flag("Interface.StartWithWindows", false),
             SpeakTrayStatus = Flag("NVDA.TrayStatusOnHover", true),
             AutomaticUpdates = Flag("Updates.Automatic", true),
-            UpdateIntervalDays = int.TryParse(Value("Updates.IntervalDays"), NumberStyles.None,
-                CultureInfo.InvariantCulture, out int days) && days is 0 or 1 or 7 or 30 ? days : 0,
+            UpdateIntervalMinutes = ReadUpdateInterval(Value("Updates.IntervalMinutes"), Value("Updates.IntervalDays")),
             LastUpdateCheck = DateTimeOffset.TryParseExact(Value("Updates.LastCheckUtc"), "O", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var checkedAt) ? checkedAt.ToUniversalTime() : null,
             Announcements = new(Flag("NVDA.Enabled", true),
@@ -82,6 +91,15 @@ internal sealed record AppSettings
 
         string? Value(string key) => values.GetValueOrDefault(key);
         bool Flag(string key, bool fallback) => bool.TryParse(Value(key), out bool value) ? value : fallback;
+    }
+
+    private static int ReadUpdateInterval(string? minutes, string? legacyDays)
+    {
+        if (int.TryParse(minutes, NumberStyles.None, CultureInfo.InvariantCulture, out int interval) &&
+            interval is >= 1 and <= MaximumUpdateIntervalMinutes)
+            return interval;
+        return int.TryParse(legacyDays, NumberStyles.None, CultureInfo.InvariantCulture, out int days) &&
+            days is 1 or 7 or 30 ? days * 24 * 60 : DefaultUpdateIntervalMinutes;
     }
 
     public void Save(string path, bool createOnly = false)
@@ -106,7 +124,7 @@ internal sealed record AppSettings
         ];
         lines.AddRange(Enum.GetValues<HardwareSignal>()
             .Select(signal => $"{signal}={Flag(Announcements.Includes(signal))}"));
-        lines.AddRange(["", "[Updates]", $"Automatic={Flag(AutomaticUpdates)}", $"IntervalDays={UpdateIntervalDays}",
+        lines.AddRange(["", "[Updates]", $"Automatic={Flag(AutomaticUpdates)}", $"IntervalMinutes={UpdateIntervalMinutes}",
             $"LastCheckUtc={LastUpdateCheck?.ToString("O", CultureInfo.InvariantCulture)}"]);
         try
         {

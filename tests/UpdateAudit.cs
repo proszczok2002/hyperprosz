@@ -27,11 +27,12 @@ internal static class UpdateAudit
         var preferences = new AppSettings
         {
             Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
-            SpeakTrayStatus = false, AutomaticUpdates = false, UpdateIntervalDays = 7,
+            SpeakTrayStatus = false, AutomaticUpdates = false, UpdateIntervalMinutes = 10080,
             LastUpdateCheck = DateTimeOffset.UtcNow.AddDays(-3),
             Announcements = new(enabled: false, excluded: [HardwareSignal.HeadsetVolume, HardwareSignal.QuadCastInput])
         };
         preferences.Save(config);
+        File.WriteAllText(config, File.ReadAllText(config).Replace("IntervalMinutes=10080", "IntervalDays=7", StringComparison.Ordinal));
         string originalConfig = FileHash(config);
         var older = UpdateService.VersionOf(FileVersionInfo.GetVersionInfo(previous));
         var version = UpdateService.VersionOf(FileVersionInfo.GetVersionInfo(candidate));
@@ -40,7 +41,7 @@ internal static class UpdateAudit
         string redirectTo = cdn;
         byte[] binary = await File.ReadAllBytesAsync(candidate);
         byte[] download = binary;
-        string tag = $"v{ProductInfo.FormatReleaseVersion(version)}";
+        string tag = $"v{version.ToString(version.Build == 0 ? 2 : 3)}";
         string asset = $"{UpdateService.Repository}/releases/download/{tag}/hyperprosz.exe";
         byte[] metadata = Metadata(tag, binary.Length, digest);
 
@@ -124,7 +125,7 @@ internal static class UpdateAudit
                     !Directory.EnumerateFiles(folder, ".hyperprosz-update-*").Any(),
                     "The replacement starts in the notification area, preserves the exact INI and removes staging files.");
             }
-            Console.WriteLine($"OK  {older.ToString(2)} → {version.ToString(2)}. Nowy proces wystartował w zasobniku. Zachowano config.ini bajt w bajt.");
+            Console.WriteLine($"OK  {ProductInfo.FormatReleaseVersion(older)} → {ProductInfo.FormatReleaseVersion(version)}. Nowy proces wystartował w zasobniku. Zachowano config.ini bajt w bajt.");
             StopFixture(target);
 
             if (!published)
@@ -135,6 +136,48 @@ internal static class UpdateAudit
             StopFixture(rollbackTarget);
             StopFixture(target);
         }
+    }
+
+    internal static void RunBackgroundTimer()
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        var clock = Stopwatch.StartNew();
+        var requests = new List<TimeSpan>();
+        byte[] current = Metadata($"v{ProductInfo.Version.ToString(3)}", 1, new string('0', 64));
+        using var http = new HttpClient(new Fixture(request =>
+        {
+            Require(request.RequestUri?.Host == "api.github.com", "The timer checks the same release endpoint.");
+            requests.Add(clock.Elapsed);
+            if (requests.Count == 1)
+                throw new HttpRequestException("Simulated offline connection.");
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(current) };
+        }));
+        var updates = new UpdateService(Path.Combine(AppContext.BaseDirectory, UpdateService.AssetName), ProductInfo.Version, http);
+        using var form = new MainForm(startHardware: false, settings: new AppSettings { UpdateIntervalMinutes = 1 },
+            updates: updates, checkAtStartup: true);
+        using var context = new ApplicationContext();
+        form.FormClosed += (_, _) => context.ExitThread();
+        Exception? failure = null;
+        form.StartInTray();
+        form.BeginInvoke(async () =>
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(78));
+                while (form.Settings.LastUpdateCheck is null)
+                    await Task.Delay(150, deadline.Token);
+                Require(!form.Visible && requests.Count == 2 && requests[0] < TimeSpan.FromSeconds(6) &&
+                    requests[1] - requests[0] >= TimeSpan.FromSeconds(59),
+                    "The hidden form retries once at the interval after a connection failure.");
+                Console.WriteLine($"OK  Ukryte okno ponowiło kontrolę po {(requests[1] - requests[0]).TotalSeconds:F1} s. Pierwsza próba była offline.");
+            }
+            catch (Exception error) { failure = error; }
+            finally { form.Close(); }
+        });
+        Application.Run(context);
+        if (failure is not null)
+            throw new InvalidOperationException("Background update timer audit failed.", failure);
     }
 
     private static async Task CheckRollback(string target, string previous, string config, string configHash,

@@ -10,7 +10,7 @@ internal sealed class SettingsDialog : Form
     private readonly CheckBox trayStatus;
     private readonly CheckBox automaticUpdates;
     private readonly ComboBox updateInterval;
-    private static readonly int[] UpdateIntervals = [0, 1, 7, 30];
+    private readonly int[] updateIntervals;
 
     internal ReleaseUpdate? AcceptedUpdate { get; private set; }
 
@@ -50,12 +50,13 @@ internal sealed class SettingsDialog : Form
             Text = updatesTitle, AccessibleName = updatesTitle, TabStop = false, TabIndex = fields.Controls.Count,
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(7)
         };
-        automaticUpdates = AddCheck(updateFields, T("Sprawdzaj automatycznie przy &uruchamianiu",
-            "Check a&utomatically at startup"), settings.AutomaticUpdates);
-        updateInterval = Choice(updateFields, T("&Częstotliwość sprawdzania", "Update check &frequency"),
-            Math.Max(0, Array.IndexOf(UpdateIntervals, settings.UpdateIntervalDays)),
-            [T("Przy każdym uruchomieniu", "At every startup"), T("Raz dziennie", "Daily"),
-             T("Raz w tygodniu", "Weekly"), T("Co 30 dni", "Every 30 days")]);
+        automaticUpdates = AddCheck(updateFields, T("Sprawdzaj aktualizacje a&utomatycznie",
+            "Check for updates a&utomatically"), settings.AutomaticUpdates);
+        int[] intervals = [5, 15, 30, 60, 120, 360, 1440, 10080, 43200];
+        updateIntervals = intervals.Append(settings.UpdateIntervalMinutes).Distinct().Order().ToArray();
+        updateInterval = Choice(updateFields, T("&Częstotliwość sprawdzania w tle", "Background check &interval"),
+            Array.IndexOf(updateIntervals, settings.UpdateIntervalMinutes),
+            updateIntervals.Select(minutes => $"{minutes} min").ToArray());
         updateInterval.Enabled = automaticUpdates.Checked;
         automaticUpdates.CheckedChanged += (_, _) => updateInterval.Enabled = automaticUpdates.Checked;
         var check = new Button
@@ -150,7 +151,7 @@ internal sealed class SettingsDialog : Form
         StartWithWindows = startup.Checked,
         SpeakTrayStatus = trayStatus.Checked,
         AutomaticUpdates = automaticUpdates.Checked,
-        UpdateIntervalDays = UpdateIntervals[updateInterval.SelectedIndex],
+        UpdateIntervalMinutes = updateIntervals[updateInterval.SelectedIndex],
         Announcements = new(automatic.Checked, boxes.Where(item => !item.Value.Checked).Select(item => item.Key))
     };
 

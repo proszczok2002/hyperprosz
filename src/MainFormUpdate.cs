@@ -6,31 +6,67 @@ namespace HyperProsz;
 internal sealed partial class MainForm
 {
     private readonly UpdateService? updates;
-    private bool checkAtStartup;
+    private readonly bool checkAtStartup;
+    private readonly System.Windows.Forms.Timer updateTimer = new();
+    private bool updateChecksStarted;
+    private bool automaticCheckActive;
     private bool checkingForUpdates;
     private bool handingOffUpdate;
+    private DateTimeOffset? lastUpdateAttempt;
+    private static Version? lastOfferedUpdate;
 
     private IWin32Window? UpdateOwner => Visible && WindowState != FormWindowState.Minimized ? this : null;
 
-    private async Task CheckAtStartupAsync()
+    private void StartAutomaticUpdateChecks()
     {
+        if (updates is null || updateChecksStarted)
+            return;
+
+        updateChecksStarted = true;
+        // A successful replacement must finish its startup handshake before another check writes the INI.
         if (!checkAtStartup)
+            lastUpdateAttempt = DateTimeOffset.UtcNow;
+
+        updateTimer.Tick += async (_, _) => await CheckFromTimerAsync();
+        ScheduleAutomaticUpdateCheck();
+    }
+
+    private void ScheduleAutomaticUpdateCheck()
+    {
+        if (monitoringDisposed || !updateChecksStarted)
             return;
-        checkAtStartup = false;
-        if (updates is null || !settings.ShouldCheckForUpdates(DateTimeOffset.UtcNow))
+        updateTimer.Stop();
+        if (!settings.AutomaticUpdates || checkingForUpdates || automaticCheckActive || handingOffUpdate)
             return;
+
+        var delay = settings.TimeUntilNextUpdateCheck(DateTimeOffset.UtcNow, lastUpdateAttempt);
+        // Recheck the clock periodically so sleep, resume or a clock adjustment does not leave a stale delay.
+        updateTimer.Interval = (int)Math.Clamp(Math.Ceiling(delay.TotalMilliseconds), 1, 5_000);
+        updateTimer.Start();
+    }
+
+    private async Task CheckFromTimerAsync()
+    {
+        updateTimer.Stop();
+        if (!settings.AutomaticUpdates || checkingForUpdates || automaticCheckActive ||
+            settings.TimeUntilNextUpdateCheck(DateTimeOffset.UtcNow, lastUpdateAttempt) > TimeSpan.Zero)
+        {
+            ScheduleAutomaticUpdateCheck();
+            return;
+        }
 
         var cancellation = closing.Token;
-        var update = await CheckForUpdateAsync(owner: null, automatic: true);
-        if (update is null)
-            return;
-
+        automaticCheckActive = true;
         try
         {
+            var update = await CheckForUpdateAsync(owner: null, automatic: true);
+            if (update is null || update.Version == lastOfferedUpdate)
+                return;
+
             while (busy)
                 await Task.Delay(250, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            if (settings.AutomaticUpdates)
+            if (settings.AutomaticUpdates && update.Version != lastOfferedUpdate)
             {
                 await WorkAsync("", () =>
                 {
@@ -41,6 +77,11 @@ internal sealed partial class MainForm
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally
+        {
+            automaticCheckActive = false;
+            ScheduleAutomaticUpdateCheck();
+        }
     }
 
     private Task CheckFromMenuAsync() => WorkAsync("", async () =>
@@ -68,6 +109,7 @@ internal sealed partial class MainForm
         }
 
         checkingForUpdates = true;
+        lastUpdateAttempt = DateTimeOffset.UtcNow;
         var cancellation = closing.Token;
         var settingsDialog = owner as SettingsDialog;
         bool MayShowResult() => !automatic && !cancellation.IsCancellationRequested &&
@@ -96,11 +138,16 @@ internal sealed partial class MainForm
                     "Could not check for updates on GitHub. Try again later."), MessageBoxIcon.Warning);
             return null;
         }
-        finally { checkingForUpdates = false; }
+        finally
+        {
+            checkingForUpdates = false;
+            ScheduleAutomaticUpdateCheck();
+        }
     }
 
-    private static bool OfferUpdate(IWin32Window? owner, ReleaseUpdate update)
+    private bool OfferUpdate(IWin32Window? owner, ReleaseUpdate update)
     {
+        lastOfferedUpdate = update.Version;
         var page = CreateUpdateOffer(update, out var yes);
         return (owner is null ? TaskDialog.ShowDialog(page) : TaskDialog.ShowDialog(owner, page)) == yes;
     }

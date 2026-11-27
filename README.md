@@ -25,7 +25,7 @@ Przenośny program dla Windows do obsługi słuchawek HyperX Cloud III S Wireles
 
 Wybierz **Ustawienia…**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, autostart i odczyt stanu zasobnika. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
 
-Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. **Głośność słuchawek** jest domyślnie odznaczona, żeby Windows miał ten odczyt dla siebie. Poziomy i wyciszenie mikrofonów mają własne pola. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
+Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. **Głośność słuchawek** jest domyślnie odznaczona, żeby Windows miał ten odczyt dla siebie. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
 
 Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyperprosz\komunikaty.json`, jeśli taki plik istnieje. Głośność odtwarzania otrzymuje nową wartość domyślną.
 
@@ -37,9 +37,9 @@ Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shif
 
 ## Aktualizacje
 
-**Ustawienia… → Ogólne → Aktualizacje** pozwala sprawdzać przy każdym starcie, codziennie, raz w tygodniu, co 30 dni albo tylko ręcznie. **Sprawdź aktualizacje teraz** działa także przez menu pomocy i zasobnika. Domyślnie program sprawdza przy każdym starcie.
+**Ustawienia… → Ogólne → Aktualizacje** mają przełącznik **Sprawdzaj aktualizacje automatycznie** i pole **Częstotliwość sprawdzania w tle**. Domyślny odstęp to **5 min**. Sprawdzanie działa także w zasobniku. Dawne odstępy jednodniowe, tygodniowe i 30-dniowe są przeliczane na minuty. **Sprawdź aktualizacje teraz** jest dostępne również w menu pomocy i zasobnika.
 
-Gdy na GitHubie pojawi się odpowiednie nowsze wydanie, dostaniesz pytanie **Tak** lub **Nie** z numerem wersji i opisem zmian w języku aplikacji. Przy autostarcie pytanie ma własne okno, a główne okno aplikacji jest schowane w zasobniku. Po wybraniu **Tak** możesz śledzić postęp i anulować pobieranie.
+Gdy na GitHubie pojawi się odpowiednie nowsze wydanie, dostaniesz pytanie **Tak** lub **Nie** z numerem wersji i opisem zmian w języku aplikacji. Przy autostarcie pytanie ma własne okno, a główne okno aplikacji jest schowane w zasobniku. Po wybraniu **Tak** możesz śledzić postęp i anulować pobieranie. Po odrzuceniu oferty automatyczna kontrola tej samej wersji jest cicha do końca sesji. Ręczne sprawdzenie pozwala wrócić do oferty.
 
 Aktualizator porównuje rozmiar, SHA-256, nazwę produktu i wersję pobranego EXE. Przy podmianie zachowuje `config.ini`. Nowa wersja wraca do zasobnika. Gdy nowy EXE nie wystartuje, program przywraca poprzedni plik. Aktualizacja dotyczy aplikacji hyperprosz.
 

@@ -68,37 +68,39 @@ internal sealed class HardwareNotifications
 
     internal static HardwareMessage Describe(HardwareSignal signal, int value) => new(signal, signal switch
     {
-        HardwareSignal.HeadsetMicrophone => value == 1
-            ? T("Mikrofon słuchawek wyciszony sprzętowo.", "Headset microphone muted on the device.") : T("Wyciszenie sprzętowe mikrofonu słuchawek wyłączone.", "Headset microphone unmuted on the device."),
+        HardwareSignal.HeadsetMicrophone or HardwareSignal.QuadCastTouchMute => value == 1
+            ? T("Mikrofon wyciszony sprzętowo.", "Microphone muted on the device.")
+            : T("Mikrofon odciszony sprzętowo.", "Microphone unmuted on the device."),
         HardwareSignal.HeadsetSidetone => value == 1
-            ? T("Podsłuch mikrofonu słuchawek włączony.", "Headset microphone sidetone on.") : T("Podsłuch mikrofonu słuchawek wyłączony.", "Headset microphone sidetone off."),
+            ? T("Podsłuch włączony.", "Sidetone on.") : T("Podsłuch wyłączony.", "Sidetone off."),
         HardwareSignal.HeadsetLink => value == 1
-            ? T("Słuchawki połączone z odbiornikiem.", "Headset connected to the receiver.") : T("Słuchawki rozłączone z odbiornikiem.", "Headset disconnected from the receiver."),
+            ? T("Połączono z odbiornikiem.", "Receiver connected.")
+            : T("Rozłączono z odbiornikiem.", "Receiver disconnected."),
         HardwareSignal.HeadsetCharging => value switch
         {
-            1 => T("Słuchawki się ładują.", "Headset charging."),
-            2 => T("Słuchawki naładowane.", "Headset fully charged."),
-            _ => T("Ładowanie słuchawek zakończone.", "Headset stopped charging.")
+            1 => T("Ładowanie.", "Charging."),
+            2 => T("Naładowane.", "Fully charged."),
+            _ => T("Ładowanie zakończone.", "Charging stopped.")
         },
-        HardwareSignal.HeadsetVolume => T($"Głośność słuchawek. {value} procent.", $"Headset volume. {value} percent."),
+        HardwareSignal.HeadsetVolume => T($"Głośność {value} procent.", $"Volume {value} percent."),
         HardwareSignal.HeadsetPlaybackMute => value == 1
-            ? T("Odtwarzanie słuchawek wyciszone w Windows.", "Headset playback muted in Windows.") : T("Odtwarzanie słuchawek włączone w Windows.", "Headset playback unmuted in Windows."),
-        HardwareSignal.HeadsetInput => T($"Poziom mikrofonu słuchawek. {value} procent.", $"Headset microphone level. {value} percent."),
-        HardwareSignal.HeadsetInputMute => value == 1
-            ? T("Mikrofon słuchawek wyciszony w Windows.", "Headset microphone muted in Windows.") : T("Wyciszenie mikrofonu słuchawek w Windows wyłączone.", "Headset microphone unmuted in Windows."),
-        HardwareSignal.QuadCastPattern => T($"Charakterystyka QuadCast 2. {QuadCastController.Label((QuadPolarPattern)value)}.", $"QuadCast 2 polar pattern. {QuadCastController.Label((QuadPolarPattern)value)}."),
-        HardwareSignal.QuadCastTouchMute => value == 1
-            ? T("QuadCast 2. Mikrofon wyciszony sprzętowo.", "QuadCast 2. Microphone muted on the device.") : T("QuadCast 2. Mikrofon włączony sprzętowo.", "QuadCast 2. Microphone unmuted on the device."),
-        HardwareSignal.QuadCastInput => T($"Poziom mikrofonu QuadCast 2. {value} procent.", $"QuadCast 2 microphone level. {value} percent."),
-        HardwareSignal.QuadCastInputMute => value == 1
-            ? T("QuadCast 2 wyciszony w Windows.", "QuadCast 2 muted in Windows.") : T("QuadCast 2 włączony w Windows.", "QuadCast 2 unmuted in Windows."),
+            ? T("Odtwarzanie wyciszone w Windows.", "Playback muted in Windows.")
+            : T("Odtwarzanie odciszone w Windows.", "Playback unmuted in Windows."),
+        HardwareSignal.HeadsetInput or HardwareSignal.QuadCastInput
+            => T($"Poziom mikrofonu {value} procent.", $"Microphone level {value} percent."),
+        HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute => value == 1
+            ? T("Mikrofon wyciszony w Windows.", "Microphone muted in Windows.")
+            : T("Mikrofon odciszony w Windows.", "Microphone unmuted in Windows."),
+        HardwareSignal.QuadCastPattern
+            => T("Charakterystyka. ", "Pattern. ") + QuadCastController.Label((QuadPolarPattern)value) + ".",
         HardwareSignal.HeadsetVoicePrompts => value == 1
-            ? T("Komunikaty głosowe słuchawek włączone.", "Headset voice prompts on.") : T("Komunikaty głosowe słuchawek wyłączone.", "Headset voice prompts off."),
+            ? T("Komunikaty głosowe włączone.", "Voice prompts on.")
+            : T("Komunikaty głosowe wyłączone.", "Voice prompts off."),
         HardwareSignal.HeadsetAutoOff => value == 0
-            ? T("Automatyczne wyłączanie słuchawek wyłączone.", "Headset automatic power-off disabled.") : T($"Automatyczne wyłączanie słuchawek. {value / 60} minut.", $"Headset automatic power-off. {value / 60} minutes."),
+            ? T("Bez automatycznego wyłączania.", "Auto power-off disabled.")
+            : T($"Wyłączenie po {value / 60} minutach bezczynności.", $"Power off after {value / 60} idle minutes."),
         HardwareSignal.HeadsetEqualizer => value == 0
-            ? T("Wysłano profil płaski. Słuchawki nie zwracają wartości pasm.", "Flat profile sent. Band values cannot be read from the headset.")
-            : T("Wysłano dziesięć pasm. Słuchawki nie zwracają wartości pasm.", "Ten bands sent. Band values cannot be read from the headset."),
+            ? T("Wysłano profil płaski.", "Flat profile sent.") : T("Wysłano korektor.", "Equalizer sent."),
         _ => throw new ArgumentOutOfRangeException(nameof(signal))
     });
 }

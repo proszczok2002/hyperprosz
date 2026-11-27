@@ -79,6 +79,7 @@ internal sealed partial class MainForm
         settings = selection;
         automaticSpeech.Checked = announcementPreferences.Enabled;
         UpdateTrayTooltip();
+        ScheduleAutomaticUpdateCheck();
         if (reload && !deferReload)
             QueueInterfaceReload();
         else

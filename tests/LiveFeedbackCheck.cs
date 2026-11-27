@@ -62,7 +62,7 @@ internal static class LiveFeedbackCheck
         try
         {
             var adjusted = WindowsAudio.Change(endpoint, lower, endpoint.Muted, Guid.NewGuid());
-            await WaitForAsync(form, $"Poziom mikrofonu słuchawek. {adjusted.Percent} procent.", cancellation);
+            await WaitForAsync(form, $"Poziom mikrofonu {adjusted.Percent} procent.", cancellation);
         }
         finally
         {
@@ -77,7 +77,7 @@ internal static class LiveFeedbackCheck
             try
             {
                 _ = WindowsAudio.Change(endpoint, endpoint.Scalar, true, Guid.NewGuid());
-                await WaitForAsync(form, "Mikrofon słuchawek wyciszony w Windows.", cancellation);
+                await WaitForAsync(form, "Mikrofon wyciszony w Windows.", cancellation);
             }
             finally
             {
@@ -92,8 +92,8 @@ internal static class LiveFeedbackCheck
             try
             {
                 await Task.Run(() => CloudHeadset.SetSwitchAsync(CloudSwitch.Sidetone, !sidetone, cancellation), cancellation);
-                await WaitForAsync(form, sidetone ? "Podsłuch mikrofonu słuchawek wyłączony."
-                    : "Podsłuch mikrofonu słuchawek włączony.", cancellation);
+                await WaitForAsync(form, sidetone ? "Podsłuch wyłączony."
+                    : "Podsłuch włączony.", cancellation);
                 await ConfirmHeadsetMuteAsync(hardwareMute);
             }
             finally
@@ -102,8 +102,8 @@ internal static class LiveFeedbackCheck
                 await Task.Run(() => CloudHeadset.SetSwitchAsync(CloudSwitch.Sidetone, sidetone, recovery.Token));
             }
 
-            await WaitForAsync(form, sidetone ? "Podsłuch mikrofonu słuchawek włączony."
-                : "Podsłuch mikrofonu słuchawek wyłączony.", cancellation);
+            await WaitForAsync(form, sidetone ? "Podsłuch włączony."
+                : "Podsłuch wyłączony.", cancellation);
         }
         else
             Console.WriteLine("Mikrofon jest sprzętowo wyciszony. Odczyt podsłuchu potwierdzony jako wyłączony.");
@@ -112,7 +112,7 @@ internal static class LiveFeedbackCheck
             try
             {
                 await Task.Run(() => CloudHeadset.SetSwitchAsync(CloudSwitch.MicrophoneMute, true, cancellation), cancellation);
-                await WaitForAsync(form, "Mikrofon słuchawek wyciszony sprzętowo.", cancellation);
+                await WaitForAsync(form, "Mikrofon wyciszony sprzętowo.", cancellation);
             }
             finally
             {
@@ -162,7 +162,7 @@ internal static class LiveFeedbackCheck
         try
         {
             var adjusted = WindowsAudio.Change(headphones, testVolume, headphones.Muted, Guid.NewGuid());
-            await WaitForAsync(form, $"Głośność słuchawek. {adjusted.Percent} procent.", cancellation);
+            await WaitForAsync(form, $"Głośność {adjusted.Percent} procent.", cancellation);
         }
         finally
         {
@@ -180,17 +180,17 @@ internal static class LiveFeedbackCheck
         {
             levelChanged = true;
             var volume = WindowsAudio.Change(endpoint, lower, endpoint.Muted, Guid.NewGuid());
-            await WaitForAsync(form, $"Poziom mikrofonu QuadCast 2. {volume.Percent} procent.", cancellation);
+            await WaitForAsync(form, $"Poziom mikrofonu {volume.Percent} procent.", cancellation);
 
             patternChanged = true;
             _ = await Task.Run(() => QuadCastController.ChangeAsync(targetPattern, null, cancellation), cancellation);
-            await WaitForAsync(form, $"Charakterystyka QuadCast 2. {QuadCastController.Label(targetPattern)}.", cancellation);
+            await WaitForAsync(form, $"Charakterystyka. {QuadCastController.Label(targetPattern)}.", cancellation);
 
             if (original.Muted == false)
             {
                 muteChanged = true;
                 _ = await Task.Run(() => QuadCastController.ChangeAsync(null, true, cancellation), cancellation);
-                await WaitForAsync(form, "QuadCast 2. Mikrofon wyciszony sprzętowo.", cancellation);
+                await WaitForAsync(form, "Mikrofon wyciszony sprzętowo.", cancellation);
             }
             else
             {
@@ -267,9 +267,9 @@ internal static class LiveFeedbackCheck
         {
             string hover = form.TrayStatus(hover: true);
             string manual = form.TrayStatus(hover: false);
-            if (!hover.Contains("QuadCast 2 polar pattern.", StringComparison.Ordinal) ||
-                hover.Contains("Headset volume.", StringComparison.Ordinal) ||
-                !manual.Contains("Headset volume.", StringComparison.Ordinal))
+            if (!hover.Contains("QuadCast 2. Pattern.", StringComparison.Ordinal) ||
+                hover.Contains("Volume ", StringComparison.Ordinal) ||
+                !manual.Contains("Volume ", StringComparison.Ordinal))
                 throw new InvalidOperationException("Niepoprawny odczyt stanu zasobnika.");
             Console.WriteLine("OK  Stan zasobnika ma charakterystykę QuadCast 2 i wydziela domyślnie pomijaną głośność.");
         }

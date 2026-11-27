@@ -6,7 +6,7 @@
 
 The tested 2.4 GHz receiver was `03F0:06BE`, USB revision `4124`. It uses HID `01C0:0001` with 64-byte reports. hyperprosz accepts receivers `06BE` and `02CC`. The hardware tests used `06BE`. NGENUITY 2.1.2 provided the comparison. [NGENUITY compatibility](https://hyperx.com/pages/ngenuity/text-link) · [Cloud III S protocol](https://github.com/Tomlacko/cloud3s-web-control/blob/main/docs/PROTOCOL.md) · [Receiver 02CC observations](https://github.com/Sapd/HeadsetControl/issues/486)
 
-| Function | Support in hyperprosz 1.0 |
+| Function | Support in hyperprosz 1.01 |
 | --- | --- |
 | Battery, charging and link | Read from the physical receiver through HID. |
 | Microphone mute, sidetone, voice or tones | Read and written through HID with readback. The tested headset rejected enabling sidetone while hardware mute was on, and the app reports the readback and points to the hardware mute control. |

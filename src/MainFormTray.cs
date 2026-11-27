@@ -2,12 +2,16 @@ namespace HyperProsz;
 
 internal sealed partial class MainForm
 {
-    private static readonly HardwareSignal[] TraySignals =
+    private static readonly HardwareSignal[] TrayHeadsetSignals =
     [
         HardwareSignal.HeadsetMicrophone, HardwareSignal.HeadsetSidetone,
         HardwareSignal.HeadsetVolume, HardwareSignal.HeadsetPlaybackMute,
         HardwareSignal.HeadsetInput, HardwareSignal.HeadsetInputMute,
-        HardwareSignal.HeadsetVoicePrompts, HardwareSignal.HeadsetAutoOff,
+        HardwareSignal.HeadsetVoicePrompts, HardwareSignal.HeadsetAutoOff
+    ];
+
+    private static readonly HardwareSignal[] TrayQuadCastSignals =
+    [
         HardwareSignal.QuadCastPattern, HardwareSignal.QuadCastTouchMute,
         HardwareSignal.QuadCastInput, HardwareSignal.QuadCastInputMute
     ];
@@ -104,28 +108,34 @@ internal sealed partial class MainForm
 
     internal string TrayStatus(bool hover)
     {
-        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState };
+        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState, T("Słuchawki.", "Headset.") };
         if (ObservedLink != true)
-            lines.Add(T("Słuchawki rozłączone.", "Headset disconnected."));
+            lines.Add(T("Rozłączone.", "Disconnected."));
         else
             lines.Add(cloud.Battery is int battery
-                ? T($"Bateria słuchawek. {battery} procent.", $"Headset battery. {battery} percent.")
-                : T("Słuchawki połączone.", "Headset connected."));
+                ? T($"Bateria {battery} procent.", $"Battery {battery} percent.")
+                : T("Połączone.", "Connected."));
+        AddSignals(TrayHeadsetSignals);
 
+        lines.Add("QuadCast 2.");
         if (quad.Pattern is null && quad.Muted is null &&
             hardwareNotifications.Observed(HardwareSignal.QuadCastInput) is null)
-            lines.Add(T("Brak odczytu QuadCast 2.", "QuadCast 2 status unavailable."));
-
-        foreach (var signal in TraySignals)
-        {
-            if (hover && (!announcementPreferences.Includes(signal) || signal is
-                HardwareSignal.HeadsetPlaybackMute or HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute
-                or HardwareSignal.HeadsetVoicePrompts or HardwareSignal.HeadsetAutoOff))
-                continue;
-            if (hardwareNotifications.Observed(signal) is int value)
-                lines.Add(HardwareNotifications.Describe(signal, value).Text);
-        }
+            lines.Add(T("Brak odczytu.", "Status unavailable."));
+        AddSignals(TrayQuadCastSignals);
         return string.Join(" ", lines);
+
+        void AddSignals(HardwareSignal[] signals)
+        {
+            foreach (var signal in signals)
+            {
+                if (hover && (!announcementPreferences.Includes(signal) || signal is
+                    HardwareSignal.HeadsetPlaybackMute or HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute
+                    or HardwareSignal.HeadsetVoicePrompts or HardwareSignal.HeadsetAutoOff))
+                    continue;
+                if (hardwareNotifications.Observed(signal) is int value)
+                    lines.Add(HardwareNotifications.Describe(signal, value).Text);
+            }
+        }
     }
 
     private async Task ReadTrayStatusAsync(bool hover)

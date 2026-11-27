@@ -18,6 +18,10 @@ internal static class ProductInfo
         return (Icon)icon.Clone();
     }
 
-    internal static string FormatReleaseVersion(Version version) =>
-        version.Build == 0 ? version.ToString(2) : version.ToString(3);
+    internal static string FormatReleaseVersion(Version version) => version switch
+    {
+        { Build: 0 } => version.ToString(2),
+        { Minor: 0, Build: > 0 and < 10 } => $"{version.Major}.{version.Build:D2}",
+        _ => version.ToString(3)
+    };
 }

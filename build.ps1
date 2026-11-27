@@ -139,9 +139,20 @@ try {
         if ($VerifyUpdate) {
             $older = Get-ProjectPath 'robocze\update-test\older'
             $fixture = Get-ProjectPath 'robocze\update-test\fixture'
-            & $DotNet @packageArguments -o $older -p:Version=0.9
-            Check-Exit 'Build previous update fixture'
-            $updateOutput = & $checker '--update-audit' (Join-Path $older 'hyperprosz.exe') $candidate $fixture
+            $previous = Get-ProjectPath 'dist\hyperprosz.exe'
+            $oldPackage = Get-ProjectPath 'robocze\update-test\older\hyperprosz.exe'
+            if ((Test-Path -LiteralPath $previous -PathType Leaf) -and
+                (Get-Item -LiteralPath $previous).VersionInfo.ProductName -eq 'hyperprosz' -and
+                [version](Get-Item -LiteralPath $previous).VersionInfo.FileVersion -lt
+                    [version](Get-Item -LiteralPath $candidate).VersionInfo.FileVersion) {
+                [void][IO.Directory]::CreateDirectory($older)
+                [IO.File]::Copy($previous, $oldPackage)
+            }
+            else {
+                & $DotNet @packageArguments -o $older -p:Version=0.9 -p:InformationalVersion=0.9
+                Check-Exit 'Build previous update fixture'
+            }
+            $updateOutput = & $checker '--update-audit' $oldPackage $candidate $fixture
             $updateStatus = $LASTEXITCODE
             $updateOutput
             if ($updateStatus -ne 0) {

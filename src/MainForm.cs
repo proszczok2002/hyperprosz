@@ -149,7 +149,7 @@ internal sealed partial class MainForm : Form
     {
         await StartDevicesAsync();
         if (!monitoringDisposed)
-            await CheckAtStartupAsync();
+            StartAutomaticUpdateChecks();
     }
 
     private async Task StartDevicesAsync()
@@ -170,6 +170,7 @@ internal sealed partial class MainForm : Form
             monitoringDisposed = true;
             closing.Cancel();
             hardwareTimer.Dispose();
+            updateTimer.Dispose();
             tray?.Dispose();
             trayMenu?.Dispose();
             _ = Task.Run(speaker.Dispose);

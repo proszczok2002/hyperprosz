@@ -25,7 +25,7 @@ A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX Qu
 
 Open **Settings…**. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
 
-Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. **Headset playback volume** is off by default so Windows can announce its own volume changes. Microphone levels and mute states have their own options. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
+Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. **Headset playback volume** is off by default so Windows can announce its own volume changes. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
 
 On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komunikaty.json` if the file exists. Playback volume uses the new default.
 
@@ -37,9 +37,9 @@ Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the 
 
 ## Updates
 
-**Settings… → General → Updates** offers checks at every startup, daily, weekly, every 30 days or on demand. **Check for updates now** is also available from Help and the tray menu. The default is every startup.
+**Settings… → General → Updates** contains **Check for updates automatically** and **Background check interval**. The default is **5 min**, and checks continue in the notification area. Existing daily, weekly and 30-day preferences are converted to minutes. **Check for updates now** is also available from Help and the tray menu.
 
-When GitHub has a suitable newer release, the app shows the version, release notes in the selected language, and **Yes** and **No** buttons. At Windows startup, the update offer is shown while the main window stays hidden. Choose **Yes** to start a download with progress and a cancel button.
+When GitHub has a suitable newer release, the app shows the version, release notes in the selected language, and **Yes** and **No** buttons. At Windows startup, the update offer is shown while the main window stays hidden. Choose **Yes** to start a download with progress and a cancel button. Declining the offer silences automatic offers for that version through the rest of the session. Use a manual check to show the offer again.
 
 The updater checks the file size, SHA-256, product name and version. It preserves `config.ini` during replacement and restarts in the notification area. If the new EXE fails to start, the previous file is restored. Updates apply to the hyperprosz app.
 

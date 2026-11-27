@@ -14,6 +14,11 @@ internal static class Program
         Console.OutputEncoding = Encoding.UTF8;
         try
         {
+            if (args is ["--update-timer"])
+            {
+                UpdateAudit.RunBackgroundTimer();
+                return 0;
+            }
             if (args is ["--update-audit" or "--published-update", string previous, string candidate, string folder])
             {
                 UpdateAudit.RunAsync(previous, candidate, folder, published: args[0] == "--published-update").GetAwaiter().GetResult();
@@ -118,17 +123,30 @@ internal static class Program
         notes.Accept(new(HardwareSignal.QuadCastInput, 83), 200);
         notes.Accept(new(HardwareSignal.QuadCastInput, 83), 230);
         notes.Accept(new(HardwareSignal.QuadCastTouchMute, 1), 240);
-        Check(notes.TakeReady(240).Select(message => message.Text).SequenceEqual(["QuadCast 2. Mikrofon wyciszony sprzętowo."]),
+        Check(notes.TakeReady(240).Select(message => message.Text).SequenceEqual(["Mikrofon wyciszony sprzętowo."]),
             "Natychmiastowe wyciszenie nie czeka na poziom");
         Check(notes.TakeReady(519).Length == 0 && notes.TakeReady(520).Select(message => message.Text)
-            .SequenceEqual(["Poziom mikrofonu QuadCast 2. 83 procent."]), "Jedna końcowa wartość po szybkiej zmianie");
+            .SequenceEqual(["Poziom mikrofonu 83 procent."]), "Jedna końcowa wartość po szybkiej zmianie");
         notes.Accept(new(HardwareSignal.QuadCastPattern, 2), 600);
         notes.Accept(new(HardwareSignal.QuadCastPattern, 2), 610);
-        Check(notes.TakeReady(610).Select(message => message.Text).SequenceEqual(["Charakterystyka QuadCast 2. Stereo."]),
+        Check(notes.TakeReady(610).Select(message => message.Text).SequenceEqual(["Charakterystyka. Stereo."]),
             "Jedna nazwana charakterystyka po jednakowych raportach");
         notes.Accept(new(HardwareSignal.QuadCastInput, 81), 800);
         notes.Accept(new(HardwareSignal.QuadCastInput, 81, false), 830);
         Check(!notes.HasPending, "Własny zapis Windows nie dubluje komunikatu");
+        Check(HardwareNotifications.Describe(HardwareSignal.HeadsetMicrophone, 1).Text == "Mikrofon wyciszony sprzętowo." &&
+            HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 0).Text == "Mikrofon odciszony sprzętowo." &&
+            HardwareNotifications.Describe(HardwareSignal.HeadsetInputMute, 1).Text == "Mikrofon wyciszony w Windows.",
+            "Krótka polska mowa bez modelu rozróżnia sprzęt i Windows");
+        SetLanguage(UiLanguage.English);
+        try
+        {
+            Check(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 1).Text == "Microphone muted on the device." &&
+                HardwareNotifications.Describe(HardwareSignal.HeadsetInput, 90).Text == "Microphone level 90 percent." &&
+                HardwareNotifications.Describe(HardwareSignal.HeadsetVolume, 34).Text == "Volume 34 percent.",
+                "Krótka angielska mowa o wyciszeniu i poziomach");
+        }
+        finally { SetLanguage(UiLanguage.Polish); }
     }
 
     private static void PreferenceChecks()
@@ -141,7 +159,7 @@ internal static class Program
             HardwareNotifications.Describe(HardwareSignal.QuadCastInput, 85)
         ];
         var preferences = new AnnouncementPreferences(excluded: [HardwareSignal.HeadsetSidetone, HardwareSignal.QuadCastInput]);
-        const string expected = "Głośność słuchawek. 34 procent. Charakterystyka QuadCast 2. Stereo.";
+        const string expected = "Głośność 34 procent. Charakterystyka. Stereo.";
         Check(preferences.SelectText(batch) == expected, "Osobne filtrowanie podsłuchu i poziomu QuadCast 2");
         Check(preferences.WithEnabled(false).SelectText(batch) == "", "Wyłączenie globalne zatrzymuje automatyczną mowę");
 
@@ -165,14 +183,14 @@ internal static class Program
             var selected = new AppSettings
             {
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true, SpeakTrayStatus = false,
-                AutomaticUpdates = false, UpdateIntervalDays = 30, LastUpdateCheck = lastUpdate,
+                AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
             var saved = AppSettings.LoadOrCreate(path);
             Check(saved.Language == UiLanguage.English && saved.Theme == AppTheme.Light &&
                   saved.StartWithWindows && !saved.SpeakTrayStatus, "Ponowny odczyt języka, motywu, autostartu i odczytu zasobnika");
-            Check(!saved.AutomaticUpdates && saved.UpdateIntervalDays == 30 && saved.LastUpdateCheck == lastUpdate,
+            Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
@@ -188,6 +206,19 @@ internal static class Program
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput),
                   "Wielkość liter, brakujące pola i pierwszeństwo istniejącego config.ini");
+
+            Check(new AppSettings().UpdateIntervalMinutes == 5, "Domyślny odstęp pięciu minut");
+            foreach (var (days, minutes) in new[] { (0, 5), (1, 1440), (7, 10080), (30, 43200) })
+            {
+                File.WriteAllLines(path, ["[Updates]", $"IntervalDays={days}", "Automatic=false"]);
+                var existing = AppSettings.Read(path);
+                Check(existing.UpdateIntervalMinutes == minutes && !existing.AutomaticUpdates,
+                    $"Zgodność z INI 1.0. {days} dni daje {minutes} minut");
+            }
+            File.WriteAllLines(path, ["[Updates]", "IntervalDays=7", "IntervalMinutes=15"]);
+            Check(AppSettings.Read(path).UpdateIntervalMinutes == 15, "Minuty mają pierwszeństwo przed starym ustawieniem");
+            File.WriteAllLines(path, ["[Updates]", "IntervalMinutes=0"]);
+            Check(AppSettings.Read(path).UpdateIntervalMinutes == 5, "Nieprawidłowy odstęp przywraca pięć minut");
         }
         finally
         {
@@ -244,11 +275,17 @@ internal static class Program
         Expect<InvalidDataException>(() => UpdateService.ParseRelease(UpdateAudit.Metadata("v1.0", 1234, hash, "https://example.org/hyperprosz.exe"), before),
             "Odrzucenie adresu spoza repozytorium");
         var now = DateTimeOffset.UtcNow;
-        var weekly = new AppSettings { UpdateIntervalDays = 7, LastUpdateCheck = now.AddDays(-2) };
-        Check(new AppSettings().ShouldCheckForUpdates(now) && !weekly.ShouldCheckForUpdates(now) &&
-            weekly.ShouldCheckForUpdates(now.AddDays(5)) &&
-            !(weekly with { AutomaticUpdates = false }).ShouldCheckForUpdates(now.AddDays(20)),
-            "Każdy start, interwał i możliwość wyłączenia automatycznych prób");
+        var weekly = new AppSettings { UpdateIntervalMinutes = 10080, LastUpdateCheck = now.AddDays(-2) };
+        Check(new AppSettings().TimeUntilNextUpdateCheck(now) == TimeSpan.Zero &&
+            weekly.TimeUntilNextUpdateCheck(now) == TimeSpan.FromDays(5) &&
+            weekly.TimeUntilNextUpdateCheck(now.AddDays(5)) == TimeSpan.Zero,
+            "Pierwsza kontrola i odstęp zapisany w minutach");
+        var frequent = new AppSettings { LastUpdateCheck = now.AddMinutes(-8) };
+        Check(frequent.TimeUntilNextUpdateCheck(now, now.AddMinutes(-1)) == TimeSpan.FromMinutes(4) &&
+            (frequent with { LastUpdateCheck = now.AddDays(1) }).TimeUntilNextUpdateCheck(now, now) == TimeSpan.FromMinutes(5),
+            "Ponowna próba offline po odstępie także po cofnięciu zegara");
+        Check(ProductInfo.FormatReleaseVersion(new Version(1, 0, 1, 0)) == "1.01",
+            "Tag v1.0.1 wyświetla nazwę wersji 1.01");
         Check(release.NotesFor(false) == "• Nowy zasobnik" && release.NotesFor(true) == "• New notification area",
             "Polski i angielski opis zmian z tego samego wydania");
     }
@@ -383,12 +420,13 @@ internal static class Program
             updateControls.Select(control => control.TabIndex).SequenceEqual([0, 2, 3]),
             $"Nazwy dostępności i Tab dla ustawień aktualizacji, {lang}");
         var interval = updateControls.OfType<ComboBox>().Single();
-        Check(interval.Items.Cast<string>().SequenceEqual([T("Przy każdym uruchomieniu", "At every startup"),
-            T("Raz dziennie", "Daily"), T("Raz w tygodniu", "Weekly"), T("Co 30 dni", "Every 30 days")]) &&
-            interval.Enabled && interval.SelectedIndex == 0, $"Częstotliwość i domyślne sprawdzanie, {lang}");
+        Check(interval.AccessibilityObject.Name == T("Częstotliwość sprawdzania w tle", "Background check interval") &&
+            interval.Items.Cast<string>().SequenceEqual(["5 min", "15 min", "30 min", "60 min", "120 min", "360 min",
+                "1440 min", "10080 min", "43200 min"]) && interval.Enabled && interval.SelectedIndex == 0,
+            $"Odstępy PowerOw w minutach i domyślne sprawdzanie, {lang}");
         interval.SelectedIndex = 2;
         updateControls.OfType<CheckBox>().Single().Checked = false;
-        Check(!interval.Enabled && !settings.Selection.AutomaticUpdates && settings.Selection.UpdateIntervalDays == 7,
+        Check(!interval.Enabled && !settings.Selection.AutomaticUpdates && settings.Selection.UpdateIntervalMinutes == 30,
             $"Przełącznik automatyczny zachowuje wybraną częstotliwość, {lang}");
         var offer = MainForm.CreateUpdateOffer(new ReleaseUpdate(new(1, 1, 0, 0),
             new(UpdateService.Repository), 1, "", UpdateAudit.Notes), out var yes);
