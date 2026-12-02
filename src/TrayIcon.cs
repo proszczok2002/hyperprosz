@@ -2,12 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace HyperProsz;
 
-// The version 4 callback provides keyboard activation, keyboard menus and a single hover notification.
+// Version 4 callbacks provide keyboard activation and keyboard menus.
 internal sealed class TrayIcon : NativeWindow, IDisposable
 {
     private const int CallbackMessage = 0x8000 + 17;
     private const int Add = 0;
-    private const int Modify = 1;
     private const int Delete = 2;
     private const int SetFocus = 3;
     private const int SetVersion = 4;
@@ -18,42 +17,22 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private readonly Icon icon;
     private readonly ContextMenuStrip menu;
     private readonly System.Windows.Forms.Timer registrationTimer = new() { Interval = 1500 };
-    private readonly System.Windows.Forms.Timer hoverTimer = new() { Interval = 350 };
-    private string tooltip;
     private bool modernCallbacks;
 
-    internal TrayIcon(Icon icon, ContextMenuStrip menu, string tooltip)
+    internal TrayIcon(Icon icon, ContextMenuStrip menu)
     {
         this.icon = icon;
         this.menu = menu;
-        this.tooltip = tooltip;
         menu.Closed += MenuClosed;
-        hoverTimer.Tick += (_, _) => TrackHover();
         registrationTimer.Tick += (_, _) => RegisterIcon();
-        CreateHandle(new CreateParams { Caption = "hyperprosz notification icon" });
+        CreateHandle(new CreateParams { Caption = ProductInfo.Caption });
         RegisterIcon();
     }
 
     internal event Action? Activated;
-    internal event Action? Hover;
     internal bool IsRegistered { get; private set; }
-    internal bool IsHovered { get; private set; }
 
-    internal string Tooltip
-    {
-        get => tooltip;
-        set
-        {
-            if (tooltip == value)
-                return;
-            tooltip = value;
-            if (IsRegistered)
-            {
-                var data = Data();
-                _ = Shell_NotifyIcon(Modify, ref data);
-            }
-        }
-    }
+    internal string Tooltip => ProductInfo.Caption;
 
     private void RegisterIcon()
     {
@@ -62,7 +41,6 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         registrationTimer.Enabled = !IsRegistered;
         data.Version = 4;
         modernCallbacks = IsRegistered && Shell_NotifyIcon(SetVersion, ref data);
-        EndHover();
     }
 
     protected override void WndProc(ref Message message)
@@ -90,49 +68,12 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
                 _ = SetForegroundWindow(Handle);
                 menu.Show(anchor);
                 return true;
-            case 0x0200: // WM_MOUSEMOVE
-                // The shell supplies mouse movement even when it shows its standard tooltip.
-                hoverTimer.Start();
-                return true;
-            case 0x0406: // NIN_POPUPOPEN
-                EnterHover();
-                return true;
-            case 0x0407: // NIN_POPUPCLOSE
-                EndHover();
-                return true;
             default:
                 return false;
         }
     }
 
-    private void TrackHover()
-    {
-        var identifier = new NotifyIconIdentifier
-        {
-            Size = (uint)Marshal.SizeOf<NotifyIconIdentifier>(),
-            Window = Handle,
-            Id = IconId
-        };
-        if (Shell_NotifyIconGetRect(ref identifier, out WinRect bounds) == 0 &&
-            Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom).Contains(Control.MousePosition))
-            EnterHover();
-        else
-            EndHover();
-    }
 
-    private void EnterHover()
-    {
-        if (IsHovered)
-            return;
-        IsHovered = true;
-        Hover?.Invoke();
-    }
-
-    private void EndHover()
-    {
-        hoverTimer.Stop();
-        IsHovered = false;
-    }
 
     private void MenuClosed(object? sender, ToolStripDropDownClosedEventArgs e)
     {
@@ -148,8 +89,6 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         if (Handle == 0)
             return;
         menu.Closed -= MenuClosed;
-        EndHover();
-        hoverTimer.Dispose();
         registrationTimer.Dispose();
         if (IsRegistered)
         {
@@ -168,7 +107,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         Flags = IconFlags,
         Callback = CallbackMessage,
         Icon = icon.Handle,
-        Tip = tooltip,
+        Tip = Tooltip,
         Info = "",
         Title = ""
     };
@@ -184,23 +123,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint window);
 
-    [DllImport("shell32.dll", ExactSpelling = true)]
-    private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier identifier, out WinRect rectangle);
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NotifyIconIdentifier
-    {
-        public uint Size;
-        public nint Window;
-        public uint Id;
-        public Guid Guid;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WinRect
-    {
-        public int Left, Top, Right, Bottom;
-    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NotifyIconData

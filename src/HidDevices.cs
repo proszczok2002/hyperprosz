@@ -92,7 +92,7 @@ internal static class HidDevices
     }
 
     internal static async Task ListenAsync(Func<HidCollection?> find, Action<ReadOnlyMemory<byte>> receive,
-        Action detached, CancellationToken cancellation)
+        Action detached, CancellationToken cancellation, Action? attached = null)
     {
         while (!cancellation.IsCancellationRequested)
         {
@@ -104,6 +104,7 @@ internal static class HidDevices
                 {
                     using var stream = device.Open(FileAccess.Read);
                     opened = true;
+                    attached?.Invoke();
                     var buffer = new byte[device.InputLength];
                     while (!cancellation.IsCancellationRequested)
                     {

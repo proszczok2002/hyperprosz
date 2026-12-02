@@ -12,9 +12,15 @@ internal sealed record ReleaseUpdate(Version Version, Uri Asset, long Size, stri
 {
     internal string NotesFor(bool english)
     {
+        string notes = FormatNotes(Notes, english);
+        return notes.Length <= 1800 ? notes : notes[..1799] + "…";
+    }
+
+    internal static string FormatNotes(string contents, bool english)
+    {
         var sections = new Dictionary<string, StringBuilder>(StringComparer.Ordinal);
         string section = "";
-        foreach (string line in Notes.ReplaceLineEndings("\n").Split('\n'))
+        foreach (string line in contents.ReplaceLineEndings("\n").Split('\n'))
         {
             string display = line.Trim();
             if (display.StartsWith("## ", StringComparison.Ordinal))
@@ -30,15 +36,14 @@ internal sealed record ReleaseUpdate(Version Version, Uri Asset, long Size, stri
                 continue;
             if (!sections.TryGetValue(section, out var text))
                 sections.Add(section, text = new StringBuilder());
-            display = display.TrimStart('#').TrimStart();
+            display = display.TrimStart('#').TrimStart().Replace("**", "", StringComparison.Ordinal);
             if (display.StartsWith("- ", StringComparison.Ordinal) || display.StartsWith("* ", StringComparison.Ordinal))
                 display = "• " + display[2..];
             text.AppendLine(new string(display.Where(c => !char.IsControl(c)).ToArray()));
         }
         var selected = sections.GetValueOrDefault(english ? "English" : "Polski") ?? sections.GetValueOrDefault("English") ??
             sections.GetValueOrDefault("") ?? sections.Values.FirstOrDefault();
-        string notes = selected?.ToString().Trim() ?? "";
-        return notes.Length <= 1800 ? notes : notes[..1799] + "…";
+        return selected?.ToString().Trim() ?? "";
     }
 }
 

@@ -18,6 +18,10 @@ internal sealed partial class MainForm
 
     private ContextMenuStrip? trayMenu;
     private TrayIcon? tray;
+    private TrayFocusObserver? trayFocus;
+    private readonly System.Windows.Forms.Timer trayFocusDelay = new() { Interval = 220 };
+    private bool trayFocused;
+    private int trayFocusRevision;
     private bool exiting;
 
     private void CreateTray()
@@ -29,7 +33,7 @@ internal sealed partial class MainForm
             return Task.CompletedTask;
         }));
         trayMenu.Items.Add(CreateMenuItem(T("Odczy&taj stan sprzętu i NVDA", "&Read device and NVDA status"), Keys.None,
-            () => ReadTrayStatusAsync(hover: false)));
+            ReadTrayStatusAsync));
         trayMenu.Items.Add(CreateMenuItem(T("&Ustawienia…", "&Settings…"), Keys.None, () =>
         {
             RevealWindow();
@@ -47,9 +51,11 @@ internal sealed partial class MainForm
         }));
 
         // Opening the form and opening its menu are also available through Windows keyboard shortcuts.
-        tray = new TrayIcon(Icon ?? SystemIcons.Application, trayMenu, TrayTooltip());
+        tray = new TrayIcon(Icon ?? SystemIcons.Application, trayMenu);
         tray.Activated += RevealWindow;
-        tray.Hover += async () => await ReadTrayStatusAsync(hover: true);
+        var cancellation = closing.Token;
+        trayFocusDelay.Tick += async (_, _) => await ReadTrayFocusAsync();
+        trayFocus = new(focused => Post(() => SetTrayFocus(focused), cancellation));
     }
 
     internal void StartInTray()
@@ -83,42 +89,63 @@ internal sealed partial class MainForm
         ? T("Komunikaty NVDA włączone.", "NVDA announcements on.")
         : T("Komunikaty NVDA wyłączone.", "NVDA announcements off.");
 
-    internal string TrayTooltip()
+    internal string TrayFocusStatus()
     {
-        string nvda = announcementPreferences.Enabled ? T("NVDA wł.", "NVDA on") : T("NVDA wył.", "NVDA off");
-        string headset = ObservedLink == true
-            ? cloud.Battery is int percent ? $"Cloud III S {percent}%" : T("Cloud III S połączone", "Cloud III S connected")
-            : T("Cloud III S rozłączone", "Cloud III S disconnected");
-        string microphone = quad.Pattern is { } pattern ? $"QuadCast 2 {QuadCastController.Label(pattern)}" : "QuadCast 2";
-        return $"{ProductInfo.Caption} | {nvda} | {headset} | {microphone}";
-    }
-
-    private bool? ObservedLink => hardwareNotifications.Observed(HardwareSignal.HeadsetLink) switch
-    {
-        1 => true,
-        0 => false,
-        _ => null
-    };
-
-    private void UpdateTrayTooltip()
-    {
-        if (tray is not null)
-            tray.Tooltip = TrayTooltip();
-    }
-
-    internal string TrayStatus(bool hover)
-    {
-        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState };
-        if (!hover || TrayHeadsetSignals.Any(IncludesHoverSignal) ||
-            announcementPreferences.Includes(HardwareSignal.HeadsetLink) || announcementPreferences.Includes(HardwareSignal.HeadsetCharging))
+        string headset = cloud.Linked switch
         {
-            lines.Add(T("Słuchawki.", "Headset."));
-            if (ObservedLink != true)
-                lines.Add(T("Rozłączone.", "Disconnected."));
-            else
-                lines.Add(cloud.Battery is int battery
-                    ? T($"Bateria {battery} procent.", $"Battery {battery} percent.")
-                    : T("Połączone.", "Connected."));
+            true => T("Słuchawki połączone.", "Headset connected."),
+            false => T("Słuchawki rozłączone.", "Headset disconnected."),
+            null => T("Stan połączenia słuchawek niedostępny.", "Headset connection status unavailable.")
+        };
+        if (cloud.Linked == true && cloud.Battery is int battery)
+            headset += " " + T($"Bateria {battery} procent.", $"Battery {battery} percent.");
+
+        string microphone = quad.Pattern is { } pattern
+            ? $"QuadCast 2. {QuadCastController.Label(pattern)}."
+            : T("QuadCast 2. Brak odczytu charakterystyki.", "QuadCast 2. Polar pattern unavailable.");
+        return $"{headset} {microphone}";
+    }
+
+    private void SetTrayFocus(bool focused)
+    {
+        if (focused == trayFocused)
+            return;
+        trayFocused = focused;
+        trayFocusRevision++;
+        if (focused)
+            trayFocusDelay.Start();
+        else
+            trayFocusDelay.Stop();
+    }
+
+    private async Task ReadTrayFocusAsync()
+    {
+        trayFocusDelay.Stop();
+        if (!trayFocused || tray?.IsRegistered != true || trayMenu?.Visible == true)
+            return;
+
+        int revision = trayFocusRevision;
+        var cancellation = closing.Token;
+        if (startHardware)
+            await RefreshHeadsetStateAsync(announceLink: false);
+        if (!cancellation.IsCancellationRequested)
+            await SendToNvdaAsync(() => trayFocused && revision == trayFocusRevision && trayMenu?.Visible != true
+                ? TrayFocusStatus() : "", cancellation);
+    }
+
+    internal string TrayStatus()
+    {
+        var lines = new List<string> { $"{ProductInfo.Caption}.", NvdaState, T("Słuchawki.", "Headset.") };
+        lines.Add(cloud.Linked switch
+        {
+            true => T("Połączone.", "Connected."),
+            false => T("Rozłączone.", "Disconnected."),
+            null => T("Brak bieżącego odczytu połączenia.", "Connection status unavailable.")
+        });
+        if (cloud.Linked == true)
+        {
+            if (cloud.Battery is int battery)
+                lines.Add(T($"Bateria {battery} procent.", $"Battery {battery} percent."));
             AddSignals(TrayHeadsetSignals);
         }
 
@@ -133,28 +160,23 @@ internal sealed partial class MainForm
         {
             foreach (var signal in signals)
             {
-                if (hover && !IncludesHoverSignal(signal))
-                    continue;
                 if (hardwareNotifications.Observed(signal) is int value)
                     lines.Add(HardwareNotifications.Describe(signal, value).Text);
             }
         }
     }
 
-    private bool IncludesHoverSignal(HardwareSignal signal) => announcementPreferences.Includes(signal) &&
-        signal is not (HardwareSignal.HeadsetPlaybackMute or HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute
-            or HardwareSignal.HeadsetVoicePrompts or HardwareSignal.HeadsetAutoOff);
-
-    private async Task ReadTrayStatusAsync(bool hover)
+    private async Task ReadTrayStatusAsync()
     {
-        bool CanSpeakOnHover() => settings.SpeakTrayStatus && tray is { IsHovered: true } && trayMenu?.Visible != true && !busy;
-        if (hover && !CanSpeakOnHover())
+        var cancellation = closing.Token;
+        if (startHardware)
+            await RefreshHeadsetStateAsync(announceLink: false);
+        if (cancellation.IsCancellationRequested)
             return;
 
-        string message = TrayStatus(hover);
-        var cancellation = closing.Token;
-        int? status = await SendToNvdaAsync(() => !hover || CanSpeakOnHover() ? message : "", cancellation);
-        if (!hover && !cancellation.IsCancellationRequested)
+        string message = TrayStatus();
+        int? status = await SendToNvdaAsync(() => message, cancellation);
+        if (!cancellation.IsCancellationRequested)
         {
             result.Text = message;
             if (status != 0)

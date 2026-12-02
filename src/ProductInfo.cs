@@ -11,6 +11,15 @@ internal static class ProductInfo
     internal static string Caption { get; } = $"{Name} {VersionText}";
     internal static Icon ApplicationIcon { get; } = ReadIcon();
 
+    internal static string InstalledReleaseNotes()
+    {
+        using var stream = typeof(ProductInfo).Assembly.GetManifestResourceStream("HyperProsz.ReleaseNotes.md");
+        if (stream is null)
+            return "";
+        using var reader = new StreamReader(stream);
+        return ReleaseUpdate.FormatNotes(reader.ReadToEnd(), IsEnglish);
+    }
+
     private static Icon ReadIcon()
     {
         using var stream = typeof(ProductInfo).Assembly.GetManifestResourceStream("HyperProsz.hyperprosz.ico")!;

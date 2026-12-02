@@ -77,7 +77,7 @@ internal static class Program
             if (checkAtStartup == false && startHidden)
             {
                 if (ready is not null)
-                    form.BeginInvoke(() => ready.Set());
+                    form.BeginInvoke(() => form.CompleteUpdate(ready));
                 if (updateFailed)
                     form.BeginInvoke(form.ShowUpdateFailure);
             }

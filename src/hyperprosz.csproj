@@ -7,14 +7,16 @@
     <Nullable>enable</Nullable>
     <RootNamespace>HyperProsz</RootNamespace>
     <AssemblyName>hyperprosz</AssemblyName>
-    <Version>1.0.3</Version>
-    <InformationalVersion>1.03</InformationalVersion>
+    <Version>1.0.4</Version>
+    <InformationalVersion>1.04</InformationalVersion>
     <ApplicationIcon>hyperprosz.ico</ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HyperProsz.Checks" />
     <EmbeddedResource Include="ApplyUpdate.ps1" LogicalName="HyperProsz.ApplyUpdate.ps1" />
+    <EmbeddedResource Include="..\releases\v$(Version).md" LogicalName="HyperProsz.ReleaseNotes.md"
+                      Condition="Exists('..\releases\v$(Version).md')" />
     <EmbeddedResource Include="hyperprosz.ico" LogicalName="HyperProsz.hyperprosz.ico" />
     <Content Include="..\vendor\prism\prism.dll" Link="prism.dll" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />

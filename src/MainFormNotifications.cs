@@ -4,6 +4,8 @@ internal sealed partial class MainForm
 {
     private readonly HardwareNotifications hardwareNotifications = new();
     private readonly System.Windows.Forms.Timer hardwareTimer = new() { Interval = 60 };
+    private readonly System.Windows.Forms.Timer headsetReadTimer = new() { Interval = 180 };
+    private bool announceHeadsetLink;
     private readonly PrismSpeech speaker = new();
     private readonly SemaphoreSlim speechTurn = new(1);
     private readonly ToolStripMenuItem automaticSpeech = new(T("Czytaj zmiany &sprzętu", "Read &device changes"))
@@ -54,14 +56,13 @@ internal sealed partial class MainForm
         DisplayQuadSettings(new());
     }
 
-    private void DisplayQuadSettings(QuadSettings state, bool completed = false)
+    internal void DisplayQuadSettings(QuadSettings state, bool completed = false)
     {
         quad = state;
         quadPatternEdit.Display(state.Pattern, completed);
         quadMute.Display(state.Muted, completed);
         applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
         DisplayQuadCastMute(state.Muted);
-        UpdateTrayTooltip();
     }
 
     private Task ApplyQuadAsync(HardwareSignal? only = null) => WorkAsync("", async () =>
@@ -117,14 +118,26 @@ internal sealed partial class MainForm
                 LastHardwareSpeechStatus = status;
         };
 
-        Stage(new(HardwareSignal.HeadsetMicrophone, Bit(cloud.MicrophoneMuted), false));
-        Stage(new(HardwareSignal.HeadsetSidetone, Bit(cloud.Sidetone), false));
-        Stage(new(HardwareSignal.HeadsetLink, Bit(cloud.Linked), false));
-        Stage(new(HardwareSignal.HeadsetCharging, cloud.Charging, false));
+        headsetReadTimer.Tick += async (_, _) =>
+        {
+            if (busy)
+                return;
+            headsetReadTimer.Stop();
+            bool announce = announceHeadsetLink;
+            announceHeadsetLink = false;
+            await RefreshHeadsetStateAsync(announce);
+        };
         UpdateQuadAnnouncements(quad, announce: false);
 
         _ = Task.Run(() => CloudHeadset.ListenAsync(update => Post(() =>
         {
+            if (update.Signal == HardwareSignal.HeadsetLink)
+            {
+                // Both the radio event and a reopened HID handle require a fresh read.
+                announceHeadsetLink |= update.Announce;
+                headsetReadTimer.Start();
+                return;
+            }
             bool announce = update.Announce && (!writingHeadset ||
                 update.Signal is not (HardwareSignal.HeadsetMicrophone or HardwareSignal.HeadsetSidetone));
             Stage(update with { Announce = announce });
@@ -159,6 +172,12 @@ internal sealed partial class MainForm
             }, cancellation), cancellation), cancellation);
     }
 
+    private Task RefreshHeadsetStateAsync(bool announceLink) => WorkAsync("", async () =>
+    {
+        var state = await TryReadAsync(() => CloudHeadset.ReadAsync(closing.Token), [], new CloudState());
+        DisplayCloud(state, announceLink: announceLink);
+    });
+
     private void UpdateQuadAnnouncements(QuadSettings state, bool announce)
     {
         Stage(new(HardwareSignal.QuadCastPattern, state.Pattern is { } pattern ? (int)pattern : null, announce));
@@ -188,8 +207,6 @@ internal sealed partial class MainForm
     private void Stage(HardwareUpdate update)
     {
         hardwareNotifications.Accept(update, Environment.TickCount64);
-        if (update.Signal == HardwareSignal.HeadsetLink)
-            UpdateTrayTooltip();
         if (hardwareNotifications.HasPending && !hardwareTimer.Enabled)
             hardwareTimer.Start();
     }

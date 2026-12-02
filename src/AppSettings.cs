@@ -15,7 +15,6 @@ internal sealed record AppSettings
     public AppTheme Theme { get; init; } = AppTheme.Dark;
     public bool StartWithWindows { get; init; }
     public bool ApplyDeviceChangesImmediately { get; init; } = true;
-    public bool SpeakTrayStatus { get; init; } = true;
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
     public int UpdateIntervalMinutes { get; init; } = DefaultUpdateIntervalMinutes;
@@ -80,7 +79,6 @@ internal sealed record AppSettings
                 _ => AppTheme.Dark
             },
             StartWithWindows = Flag("Interface.StartWithWindows", false),
-            SpeakTrayStatus = Flag("NVDA.TrayStatusOnHover", true),
             ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
             AutomaticUpdates = Flag("Updates.Automatic", true),
             UpdateIntervalMinutes = ReadUpdateInterval(Value("Updates.IntervalMinutes"), Value("Updates.IntervalDays")),
@@ -124,8 +122,7 @@ internal sealed record AppSettings
             $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",
             "",
             "[NVDA]",
-            $"Enabled={Flag(Announcements.Enabled)}",
-            $"TrayStatusOnHover={Flag(SpeakTrayStatus)}"
+            $"Enabled={Flag(Announcements.Enabled)}"
         ];
         lines.AddRange(Enum.GetValues<HardwareSignal>()
             .Select(signal => $"{signal}={Flag(Announcements.Includes(signal))}"));

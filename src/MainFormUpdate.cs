@@ -217,6 +217,16 @@ internal sealed partial class MainForm
         }
     }
 
+    internal void CompleteUpdate(EventWaitHandle ready)
+    {
+        ready.Set();
+        using var dialog = new UpdateCompletedDialog(settings.Theme, ProductInfo.InstalledReleaseNotes());
+        var owner = UpdateOwner;
+        var action = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+        if (action == DialogResult.OK)
+            RevealWindow();
+    }
+
     internal void ShowUpdateFailure() => UpdateMessage(UpdateOwner, UpdateFailureMessage, MessageBoxIcon.Error);
 
     private static string UpdateCaption => T("Aktualizacja hyperprosz", "hyperprosz update");

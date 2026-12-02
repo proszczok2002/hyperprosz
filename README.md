@@ -25,7 +25,7 @@ Przenośny program dla Windows do obsługi słuchawek HyperX Cloud III S Wireles
 
 ## Ustawienia i NVDA
 
-Wybierz **Ustawienia…**. Zmiany w tym oknie zatwierdzasz przyciskiem **Zapisz**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, autostart i odczyt stanu zasobnika. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
+Wybierz **Ustawienia…**. Zmiany w tym oknie zatwierdzasz przyciskiem **Zapisz**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, i autostart. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
 
 Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. W nowych ustawieniach wszystkie komunikaty słuchawek są odznaczone. Z istniejącego INI aplikacja odczytuje zapisane wybory. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
 
@@ -33,9 +33,9 @@ Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyper
 
 ## Zasobnik i autostart
 
-**Alt+F4** chowa okno do zasobnika. Program dalej śledzi sprzęt. W jednej sesji Windows działa jedna kopia hyperprosz. Ponowne otwarcie EXE wskazuje uruchomioną ikonę. **Uruchamiaj z Windows** zaczyna pracę w zasobniku bez głównego okna. Ikona i odczyt stanu podają wersję programu. Odczyt po najechaniu ma osobny przełącznik.
+**Alt+F4** chowa okno do zasobnika. Program dalej śledzi sprzęt. W jednej sesji Windows działa jedna kopia hyperprosz. Ponowne otwarcie EXE wskazuje uruchomioną ikonę. **Uruchamiaj z Windows** zaczyna pracę w zasobniku bez głównego okna. Ikona ma stałą nazwę z wersją programu. Gdy ustawisz fokus na ikonie, NVDA poda krótko połączenie słuchawek, poziom baterii i charakterystykę QuadCast 2.
 
-Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shift+F10** lub klawisza menu. Gdy ikona jest schowana, otwórz listę ukrytych ikon. Enter na ikonie otwiera główne okno. Z menu odczytasz stan, otworzysz ustawienia, sprawdzisz aktualizacje lub całkowicie zakończysz program.
+Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shift+F10** lub klawisza menu. Gdy ikona jest schowana, otwórz listę ukrytych ikon. Enter na ikonie otwiera główne okno. Z menu wybierz **Odczytaj stan sprzętu i NVDA**, aby usłyszeć bieżący stan. Z tego menu otworzysz też ustawienia, sprawdzisz aktualizacje lub całkowicie zakończysz program.
 
 ## Aktualizacje
 
@@ -43,7 +43,7 @@ Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shif
 
 Gdy na GitHubie pojawi się odpowiednie nowsze wydanie, dostaniesz pytanie **Tak** lub **Nie** z numerem wersji i opisem zmian w języku aplikacji. Przy autostarcie pytanie ma własne okno, a główne okno aplikacji jest schowane w zasobniku. Po wybraniu **Tak** możesz śledzić postęp i anulować pobieranie. Po odrzuceniu oferty automatyczna kontrola tej samej wersji jest cicha do końca sesji. Ręczne sprawdzenie pozwala wrócić do oferty.
 
-Aktualizator porównuje rozmiar, SHA-256, nazwę produktu i wersję pobranego EXE. Przy podmianie zachowuje `config.ini`. Nowa wersja wraca do zasobnika. Gdy nowy EXE nie wystartuje, program przywraca poprzedni plik. Aktualizacja dotyczy aplikacji hyperprosz.
+Aktualizator porównuje rozmiar, SHA-256, nazwę produktu i wersję pobranego EXE. Przy podmianie zachowuje `config.ini`. Nowa wersja uruchamia się w zasobniku i pokazuje **Co zmieniono**. Fokus trafia na opis zmian tylko do odczytu. **Skopiuj do schowka** kopiuje cały opis, **Otwórz hyperprosz** pokazuje główne okno, a **Zamknij** lub **Esc** zostawia program w zasobniku. Gdy nowy EXE nie wystartuje, program przywraca poprzedni plik. Aktualizacja dotyczy aplikacji hyperprosz.
 
 **Wsparcie i kontakt…** znajduje się obok ustawień. Otwiera okno z przyciskami PayPal, Revolut, GitHub i strony autora.
 

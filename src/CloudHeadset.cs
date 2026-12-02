@@ -35,18 +35,15 @@ internal sealed class CloudHeadset : IDisposable
         };
     }
 
-    public static Task ListenAsync(Action<HardwareUpdate> update, CancellationToken cancellation) =>
-        HidDevices.ListenAsync(FindReceiver, report =>
+    public static Task ListenAsync(Action<HardwareUpdate> update, CancellationToken cancellation)
+    {
+        void ReadConnection() => update(new(HardwareSignal.HeadsetLink, null, Announce: false));
+        return HidDevices.ListenAsync(FindReceiver, report =>
         {
             if (CloudProtocol.ParseEvent(report.Span) is { } change)
                 update(change);
-        }, () =>
-        {
-            update(new(HardwareSignal.HeadsetMicrophone, null));
-            update(new(HardwareSignal.HeadsetSidetone, null));
-            update(new(HardwareSignal.HeadsetCharging, null));
-            update(new(HardwareSignal.HeadsetLink, null));
-        }, cancellation);
+        }, ReadConnection, cancellation, attached: ReadConnection);
+    }
 
     public static async Task<CloudState> ReadAsync(CancellationToken cancellation)
     {

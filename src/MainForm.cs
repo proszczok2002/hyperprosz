@@ -193,6 +193,9 @@ internal sealed partial class MainForm : Form
             closing.Cancel();
             applyTimer.Dispose();
             hardwareTimer.Dispose();
+            headsetReadTimer.Dispose();
+            trayFocusDelay.Dispose();
+            trayFocus?.Dispose();
             updateTimer.Dispose();
             tray?.Dispose();
             trayMenu?.Dispose();
@@ -206,7 +209,7 @@ internal sealed partial class MainForm : Form
     {
         var panel = new FlowLayoutPanel
         {
-            Padding = new Padding(7, 2, 7, 5), Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Padding(7, 2, 7, 5), Anchor = AnchorStyles.Right, FlowDirection = FlowDirection.LeftToRight,
             AutoSize = true, WrapContents = false, TabIndex = 4, TabStop = false
         };
         var close = Push(T("Schowa&j do zasobnika", "Hide to tra&y"));
@@ -225,7 +228,7 @@ internal sealed partial class MainForm : Form
         var refresh = Push(T("Odśwież (F5)", "Refresh (F5)"));
         refresh.TabIndex = 0;
         refresh.Click += async (_, _) => await RefreshAsync();
-        panel.Controls.AddRange([close, support, settingsButton, refresh]);
+        panel.Controls.AddRange([refresh, settingsButton, support, close]);
         return panel;
     }
 
@@ -308,10 +311,11 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    internal void DisplayCloud(CloudState state, bool completed = false)
+    internal void DisplayCloud(CloudState state, bool completed = false, bool announceLink = false)
     {
         cloud = state;
-        Stage(new(HardwareSignal.HeadsetLink, Bit(state.Linked), false));
+        Stage(new(HardwareSignal.HeadsetLink, Bit(state.Linked), announceLink));
+        Stage(new(HardwareSignal.HeadsetCharging, state.Charging, false));
         Stage(new(HardwareSignal.HeadsetMicrophone, Bit(state.MicrophoneMuted), false));
         Stage(new(HardwareSignal.HeadsetSidetone, Bit(state.Sidetone), false));
         Stage(new(HardwareSignal.HeadsetVoicePrompts, Bit(state.VoicePrompts), false));

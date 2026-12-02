@@ -25,7 +25,7 @@ A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX Qu
 
 ## Settings and NVDA
 
-Open **Settings…**. Use **Save** to confirm changes in this dialog. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, startup and tray status speech. The dark theme is the default. The selected language is also used for text sent to NVDA.
+Open **Settings…**. Use **Save** to confirm changes in this dialog. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, and startup. The dark theme is the default. The selected language is also used for text sent to NVDA.
 
 Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. Every headset announcement is off by default in new settings. The app reads any existing selections from the INI. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
 
@@ -33,9 +33,9 @@ On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komun
 
 ## Notification area and Windows startup
 
-**Alt+F4** hides the window to the notification area and keeps device monitoring active. One copy of hyperprosz runs per Windows session. Running the EXE again points you to the existing tray icon. **Start with Windows** starts the app in the notification area with the main window hidden. The icon's tooltip and spoken status include the version. Tray hover speech has a separate switch.
+**Alt+F4** hides the window to the notification area and keeps device monitoring active. One copy of hyperprosz runs per Windows session. Running the EXE again points you to the existing tray icon. **Start with Windows** starts the app in the notification area with the main window hidden. The icon has a stable name with the version. When the icon receives keyboard focus, NVDA briefly announces the headset connection, battery level and QuadCast 2 polar pattern.
 
-Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the context menu key on the hyperprosz icon. Open the hidden-icons list if needed. Enter on the icon opens the main window. The menu provides device status, settings, update checking and full exit.
+Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the context menu key on the hyperprosz icon. Open the hidden-icons list if needed. Enter on the icon opens the main window. Choose **Read device and NVDA status** in the menu to hear the current state. The menu also provides settings, update checking and full exit.
 
 ## Updates
 
@@ -43,7 +43,7 @@ Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the 
 
 When GitHub has a suitable newer release, the app shows the version, release notes in the selected language, and **Yes** and **No** buttons. At Windows startup, the update offer is shown while the main window stays hidden. Choose **Yes** to start a download with progress and a cancel button. Declining the offer silences automatic offers for that version through the rest of the session. Use a manual check to show the offer again.
 
-The updater checks the file size, SHA-256, product name and version. It preserves `config.ini` during replacement and restarts in the notification area. If the new EXE fails to start, the previous file is restored. Updates apply to the hyperprosz app.
+The updater checks the file size, SHA-256, product name and version. It preserves `config.ini` during replacement and restarts in the notification area. **What's changed** opens with focus on the read-only release notes. **Copy to clipboard** copies all the notes. **Open hyperprosz** shows the main window. **Close** or **Esc** leaves the app in the notification area. If the new EXE fails to start, the previous file is restored. Updates apply to the hyperprosz app.
 
 **Support and contact…** is next to Settings. It opens a dialog with buttons for PayPal, Revolut, GitHub and the author's website.
 

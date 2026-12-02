@@ -8,7 +8,6 @@ internal sealed class SettingsDialog : Form
     private readonly ComboBox theme;
     private readonly CheckBox startup;
     private readonly CheckBox automatic;
-    private readonly CheckBox trayStatus;
     private readonly CheckBox automaticUpdates;
     private readonly ComboBox updateInterval;
     private readonly int[] updateIntervals;
@@ -39,8 +38,6 @@ internal sealed class SettingsDialog : Form
         startup.AccessibleDescription = T("Uruchamia aplikację w zasobniku przy logowaniu do Windows.",
             "Starts the app in the notification area when you sign in to Windows.");
         automatic = AddCheck(fields, T("Czytaj zmiany &sprzętu przez NVDA", "Read &device changes through NVDA"), settings.Announcements.Enabled);
-        trayStatus = AddCheck(fields, T("Czytaj stan po najechaniu na ikonę w zasobni&ku",
-            "Read status when &hovering over the tray icon"), settings.SpeakTrayStatus);
         var updateFields = new FlowLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill,
@@ -122,10 +119,10 @@ internal sealed class SettingsDialog : Form
             AutoSize = true, DialogResult = DialogResult.Cancel, TabIndex = 1 };
         var buttons = new FlowLayoutPanel
         {
-            FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Right, AutoSize = true, WrapContents = false,
             TabIndex = 1, TabStop = false
         };
-        buttons.Controls.AddRange([cancel, save]);
+        buttons.Controls.AddRange([save, cancel]);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, Padding = new Padding(7) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -151,7 +148,6 @@ internal sealed class SettingsDialog : Form
         Language = (UiLanguage)language.SelectedIndex,
         Theme = (AppTheme)theme.SelectedIndex,
         StartWithWindows = startup.Checked,
-        SpeakTrayStatus = trayStatus.Checked,
         AutomaticUpdates = automaticUpdates.Checked,
         UpdateIntervalMinutes = updateIntervals[updateInterval.SelectedIndex],
         Announcements = new(automatic.Checked, boxes.Where(item => !item.Value.Checked).Select(item => item.Key))

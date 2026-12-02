@@ -27,7 +27,7 @@ internal static class UpdateAudit
         var preferences = new AppSettings
         {
             Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
-            SpeakTrayStatus = false, AutomaticUpdates = false, UpdateIntervalMinutes = 10080,
+            AutomaticUpdates = false, UpdateIntervalMinutes = 10080,
             LastUpdateCheck = DateTimeOffset.UtcNow.AddDays(-3),
             Announcements = new(enabled: false, excluded: [HardwareSignal.HeadsetVolume, HardwareSignal.QuadCastInput])
         };
@@ -132,12 +132,26 @@ internal static class UpdateAudit
             var restarted = FindFixture(target);
             using (restarted)
             {
-                Require(restarted is not null && restarted.MainWindowHandle == 0 &&
-                    FileHash(target) == digest && FileHash(config) == originalConfig &&
+                Require(restarted is not null && FileHash(target) == digest && FileHash(config) == originalConfig &&
                     !Directory.EnumerateFiles(folder, ".hyperprosz-update-*").Any(),
-                    "The replacement starts in the notification area, preserves the exact INI and removes staging files.");
+                    "The replacement preserves the exact INI and removes staging files.");
+                string caption = $"What's changed in hyperprosz {ProductInfo.FormatReleaseVersion(version)}";
+                if (version >= new Version(1, 0, 4, 0))
+                {
+                    using var notesDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    notesDeadline.CancelAfter(TimeSpan.FromSeconds(6));
+                    while (restarted!.MainWindowTitle != caption && !restarted.HasExited)
+                    {
+                        await Task.Delay(150, notesDeadline.Token);
+                        restarted.Refresh();
+                    }
+                    Require(!restarted!.HasExited && restarted.MainWindowTitle == caption,
+                        "The updated process shows the release-notes dialog while the main window stays hidden.");
+                }
+                else
+                    Require(restarted!.MainWindowHandle == 0, "The replacement starts in the notification area.");
             }
-            Console.WriteLine($"OK  {ProductInfo.FormatReleaseVersion(older)} → {ProductInfo.FormatReleaseVersion(version)}. Nowy proces wystartował w zasobniku. Zachowano config.ini bajt w bajt.");
+            Console.WriteLine($"OK  {ProductInfo.FormatReleaseVersion(older)} → {ProductInfo.FormatReleaseVersion(version)}. Potwierdzono ponowny start i zachowano config.ini bajt w bajt.");
             await CheckSecondCopyAsync(target, candidate, config, Path.Combine(folder, "second-copy"), cancellation);
             StopFixture(target);
 

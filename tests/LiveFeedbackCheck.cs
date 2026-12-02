@@ -230,27 +230,21 @@ internal static class LiveFeedbackCheck
     {
         using var menu = new ContextMenuStrip();
         menu.Items.Add(new ToolStripMenuItem("Read status"));
-        using var icon = new TrayIcon(SystemIcons.Application, menu, "hyperprosz accessibility check");
+        using var icon = new TrayIcon(SystemIcons.Application, menu);
         int activated = 0;
-        int hovered = 0;
         icon.Activated += () => activated++;
-        icon.Hover += () => hovered++;
 
-        if (!icon.IsRegistered)
-            throw new InvalidOperationException("Windows nie zarejestrował ikony zasobnika.");
+        if (!icon.IsRegistered || icon.Tooltip != ProductInfo.Caption)
+            throw new InvalidOperationException("Ikona ma nieprawidłową nazwę albo Windows jej nie zarejestrował.");
         icon.ProcessNotification(0x0401, 0);
         var anchor = Screen.PrimaryScreen!.WorkingArea.Location;
         icon.ProcessNotification(0x007b, (anchor.Y << 16) | (anchor.X & 0xffff));
         if (!menu.Visible || activated != 1)
             throw new InvalidOperationException("Nie działa obsługa klawiaturowego wywołania zasobnika.");
         menu.Close();
-        icon.ProcessNotification(0x0406, 0);
-        icon.ProcessNotification(0x0406, 0);
-        icon.ProcessNotification(0x0407, 0);
-        icon.ProcessNotification(0x0406, 0);
-        if (hovered != 2)
-            throw new InvalidOperationException("Odczyt stanu nie jest ograniczony do jednego na najechanie.");
-        Console.WriteLine("OK  Rejestracja ikony. Programowe wywołania Windows otwierają menu i uruchamiają odczyt raz na najechanie.");
+        if (icon.ProcessNotification(0x0200, 0) || icon.ProcessNotification(0x0406, 0))
+            throw new InvalidOperationException("Ikona obsłużyła ruch wskaźnika lub dymek jako własną akcję.");
+        Console.WriteLine("OK  Rejestracja stałej nazwy i wersji oraz otwarcie menu przez wywołanie klawiaturowe Windows.");
     }
 
     private static async Task CheckFilterAsync(MainForm form, bool defaultVolume)
@@ -265,14 +259,18 @@ internal static class LiveFeedbackCheck
         await ChangeLevelAsync(cloud.Playback, HardwareSignal.HeadsetVolume, speak: !defaultVolume);
         if (defaultVolume)
         {
-            string hover = form.TrayStatus(hover: true);
-            string manual = form.TrayStatus(hover: false);
-            if (!hover.Contains("QuadCast 2. Pattern.", StringComparison.Ordinal) ||
-                hover.Contains("Headset.", StringComparison.Ordinal) ||
-                !manual.Contains("Headset.", StringComparison.Ordinal) ||
+            string brief = form.TrayFocusStatus();
+            string manual = form.TrayStatus();
+            if (!brief.StartsWith("Headset connected. Battery ", StringComparison.Ordinal) ||
+                !brief.Contains("QuadCast 2. ", StringComparison.Ordinal) ||
+                brief.Contains("Volume ", StringComparison.Ordinal) || brief.Contains("NVDA", StringComparison.Ordinal) ||
+                !manual.Contains("Headset. Connected.", StringComparison.Ordinal) ||
                 !manual.Contains("Volume ", StringComparison.Ordinal))
-                throw new InvalidOperationException("Niepoprawny odczyt stanu zasobnika.");
-            Console.WriteLine("OK  Odczyt na żądanie ma stan słuchawek, a automatyczny odczyt domyślnie podaje tylko mikrofon.");
+                throw new InvalidOperationException("Niepoprawny krótki lub pełny odczyt stanu zasobnika.");
+            using var speaker = new PrismSpeech();
+            if (speaker.Speak(brief) != 0)
+                throw new InvalidOperationException("NVDA nie przyjęła krótkiego odczytu stanu sprzętu.");
+            Console.WriteLine($"OK  NVDA przyjęła krótki odczyt z podłączonego sprzętu: {brief}");
         }
         Console.WriteLine(defaultVolume
             ? "W zasobniku poziom QuadCast 2 dotarł do NVDA po angielsku. Dwa zdarzenia słuchawek domyślnie były ciche. Przywrócono poziomy."

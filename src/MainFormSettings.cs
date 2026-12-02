@@ -78,7 +78,6 @@ internal sealed partial class MainForm
         bool reload = settings.Language != selection.Language || settings.Theme != selection.Theme;
         settings = selection;
         automaticSpeech.Checked = announcementPreferences.Enabled;
-        UpdateTrayTooltip();
         ScheduleAutomaticUpdateCheck();
         if (reload && !deferReload)
             QueueInterfaceReload();

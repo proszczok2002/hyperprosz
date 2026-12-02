@@ -19,6 +19,11 @@ internal static class Program
                 ImmediateToggleAudit.Run();
                 return 0;
             }
+            if (args is ["--post-update", string language, string evidence])
+            {
+                PostUpdateAudit.Run(language == "en" ? UiLanguage.English : UiLanguage.Polish, evidence);
+                return 0;
+            }
             if (args is ["--update-timer"])
             {
                 UpdateAudit.RunBackgroundTimer();
@@ -185,13 +190,13 @@ internal static class Program
         {
             var defaults = AppSettings.LoadOrCreate(path);
             Check(File.Exists(path) && defaults.Language == UiLanguage.Polish && defaults.Theme == AppTheme.Dark &&
-                  !defaults.StartWithWindows && defaults.SpeakTrayStatus && defaults.ApplyDeviceChangesImmediately, "Pierwsze uruchomienie tworzy przenośny config.ini");
+                  !defaults.StartWithWindows && defaults.ApplyDeviceChangesImmediately, "Pierwsze uruchomienie tworzy przenośny config.ini");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
                   !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
             var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
             var selected = new AppSettings
             {
-                Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true, SpeakTrayStatus = false,
+                Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
                 ApplyDeviceChangesImmediately = false,
                 Announcements = preferences.WithEnabled(false)
@@ -199,7 +204,7 @@ internal static class Program
             selected.Save(path);
             var saved = AppSettings.LoadOrCreate(path);
             Check(saved.Language == UiLanguage.English && saved.Theme == AppTheme.Light &&
-                  saved.StartWithWindows && !saved.SpeakTrayStatus, "Ponowny odczyt języka, motywu, autostartu i odczytu zasobnika");
+                  saved.StartWithWindows, "Ponowny odczyt języka, motywu i autostartu");
             Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
@@ -325,6 +330,22 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         CheckInterface(UiLanguage.Polish);
         CheckInterface(UiLanguage.English);
+        foreach (UiLanguage language in new[] { UiLanguage.Polish, UiLanguage.English })
+        {
+            SetLanguage(language);
+            foreach (AppTheme theme in Enum.GetValues<AppTheme>())
+            {
+                AppAppearance.ConfigureNative(theme);
+                using var settings = new SettingsDialog(new AppSettings { Theme = theme });
+                using var notes = new UpdateCompletedDialog(theme, ProductInfo.InstalledReleaseNotes());
+                var notesField = Descendants(notes).OfType<TextBox>().Single();
+                Check(notesField.ReadOnly && notesField.TabStop && !string.IsNullOrWhiteSpace(notesField.AccessibilityObject.Name) &&
+                    settings.AcceptButton is Button { TabStop: true } && settings.CancelButton is Button { TabStop: true } &&
+                    notes.CancelButton is Button { TabStop: true } &&
+                    (theme != AppTheme.Light || notesField.BackColor == SystemColors.Window),
+                    $"Odczyt i przyciski w obu oknach, język {language}, motyw {theme}");
+            }
+        }
         SetLanguage(UiLanguage.Polish);
         AppAppearance.ConfigureNative(AppTheme.Light);
         using var hardwareToggle = new DeviceCheckBox("Próba sprzętu");
@@ -364,10 +385,9 @@ internal static class Program
         using var form = new MainForm(startHardware: false);
         form.CreateControl();
         Check(form.Text == ProductInfo.Caption && form.AccessibilityObject.Name == ProductInfo.Caption &&
-            form.TrayTooltip().StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
-            form.TrayStatus(hover: true).StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
+            form.TrayStatus().StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
             form.Icon?.Handle == ProductInfo.ApplicationIcon.Handle,
-            $"Wersja w nazwie okna, tooltipie i mowie zasobnika oraz wspólna ikona, {lang}");
+            $"Wersja w nazwie okna i mowie zasobnika oraz wspólna ikona, {lang}");
         var complete = Descendants(form).ToArray();
         var tabs = complete.OfType<TabControl>().Single();
         Check(NativeTabAudit.HasNativeHeaders(tabs, [T("Słuchawki", "Headset"), T("Korektor", "Equalizer"), "QuadCast 2"]),
@@ -412,9 +432,19 @@ internal static class Program
         var battery = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Stan słuchawek", "Headset status"));
         var time = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Wyłącz po bezczynności", "Power off when idle"));
         Check(!apply.Enabled && battery.Text.Contains(T("Podłącz odbiornik", "Connect the Cloud")), "Tryb bez odbiornika");
+        Check(form.TrayStatus().Contains(T("Brak bieżącego odczytu połączenia.", "Connection status unavailable.")) &&
+            !form.TrayStatus().Contains(T("Rozłączone.", "Disconnected.")),
+            $"Brak odczytu nie jest rozłączeniem w menu zasobnika, {lang}");
         form.DisplayCloud(new(0x06be, false));
         Check(!apply.Enabled && battery.Text.Contains(T("Włącz słuchawki", "Turn on the headset")), "Odbiornik bez aktywnego połączenia");
+        Check(form.TrayStatus().Contains(T("Rozłączone.", "Disconnected.")),
+            $"Potwierdzone rozłączenie otrzymuje własny stan, {lang}");
         form.DisplayCloud(new(0x06be, true, 83, 1, true, false, true, 1800));
+        form.DisplayQuadSettings(new(QuadPolarPattern.Stereo, true, 85));
+        Check(form.TrayStatus().Contains(T("Połączone. Bateria 83 procent.", "Connected. Battery 83 percent.")) &&
+              form.TrayFocusStatus() == T("Słuchawki połączone. Bateria 83 procent. QuadCast 2. Stereo.",
+                "Headset connected. Battery 83 percent. QuadCast 2. Stereo."),
+            $"Na fokusie tylko połączenie, bateria i charakterystyka, {lang}");
         Check(apply.Enabled && battery.Text.Contains("83%") && battery.Text.Contains(T("Ładowanie", "Charging")) &&
             time.Text == T("30 minut", "30 minutes"), "Stan połączonych słuchawek i dostępność zapisu");
         var pending = (Dictionary<HardwareSignal, Func<Task>>)typeof(MainForm)
@@ -450,6 +480,10 @@ internal static class Program
 
         Check(complete.OfType<Button>().Any(button => button.AccessibleName == T("Ustawienia…", "Settings…")),
             $"Przycisk Ustawienia w obiegu Tab, {lang}");
+        Check(ButtonsInReadingOrder(complete.OfType<Button>().Where(button => !IsInTab(button)).ToArray(),
+                [T("Odśwież (F5)", "Refresh (F5)"), T("Ustawienia…", "Settings…"),
+                 T("Wsparcie i kontakt…", "Support and contact…"), T("Schowaj do zasobnika", "Hide to tray")]),
+            $"Zgodna kolejność przycisków stopki, pozycji i Tab, {lang}");
         var supportButton = complete.OfType<Button>()
             .Single(button => button.AccessibleName == T("Wsparcie i kontakt…", "Support and contact…"));
         using var support = new SupportDialog(AppTheme.Dark);
@@ -496,11 +530,12 @@ internal static class Program
             new(UpdateService.Repository), 1, "", UpdateAudit.Notes), out var yes);
         Check(offer.Heading!.Contains("hyperprosz 1.1", StringComparison.Ordinal) &&
             offer.Text!.Contains(T("Nowy zasobnik", "New notification area"), StringComparison.Ordinal) &&
-            yes.Text == T("&Tak", "&Yes") && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
+            offer.Buttons.Count == 2 && offer.Buttons[0] == yes && yes.Text == T("&Tak", "&Yes") &&
+            offer.Buttons[1] == offer.DefaultButton && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
             $"Dialog z wersją, opisem zmian i dostępnym wyborem Tak/Nie, {lang}");
-        Check(general.Length == 5 && general.All(HasAccessibleName) &&
-            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6]),
-            $"Nazwy i kolejność Tab języka, motywu, autostartu, mowy i zasobnika, {lang}");
+        Check(general.Length == 4 && general.All(HasAccessibleName) &&
+            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5]),
+            $"Nazwy i kolejność Tab języka, motywu, autostartu i mowy, {lang}");
         var choices = general.OfType<ComboBox>().ToArray();
         Check(choices[0].Items.Cast<string>().SequenceEqual(["Polski", "English", T("Język Windows", "Windows language")]) &&
             choices[1].Items.Cast<string>().SequenceEqual([T("Ciemny", "Dark"), T("Jasny", "Light"), T("Systemowy", "System")]),
@@ -509,7 +544,6 @@ internal static class Program
         choices[1].SelectedIndex = (int)AppTheme.System;
         var generalChecks = general.OfType<CheckBox>().ToArray();
         generalChecks[0].Checked = true;
-        generalChecks[2].Checked = false;
         var options = pages.Skip(1).SelectMany(Descendants).OfType<CheckBox>().ToArray();
         Check(options.Length == Enum.GetValues<HardwareSignal>().Length && options.All(HasAccessibleName),
             $"{options.Length} osobno nazwanych pól komunikatów, {lang}");
@@ -524,13 +558,35 @@ internal static class Program
         options.Single(item => item.Text == T("Charakterystyka kierunkowa", "Polar pattern")).Checked = true;
         options.Single(item => item.Text == T("Podsłuch mikrofonu", "Microphone sidetone")).Checked = false;
         var selection = settings.Selection;
-        Check(selection.Language == UiLanguage.English && selection.Theme == AppTheme.System && selection.StartWithWindows &&
-            !selection.SpeakTrayStatus, $"Osobne zmiany w karcie ogólnej, {lang}");
+        Check(selection.Language == UiLanguage.English && selection.Theme == AppTheme.System && selection.StartWithWindows, $"Osobne zmiany w karcie ogólnej, {lang}");
         Check(selection.Announcements.Includes(HardwareSignal.HeadsetVolume) &&
             selection.Announcements.Includes(HardwareSignal.QuadCastPattern) &&
             !selection.Announcements.Includes(HardwareSignal.HeadsetSidetone), $"Niezależna zmiana wyborów NVDA, {lang}");
-        Check(settings.AcceptButton is Button { DialogResult: DialogResult.OK } &&
-            settings.CancelButton is Button { DialogResult: DialogResult.Cancel }, $"Zapis i anulowanie z klawiatury, {lang}");
+        Check(settings.AcceptButton is Button { DialogResult: DialogResult.OK } save &&
+            settings.CancelButton is Button { DialogResult: DialogResult.Cancel } cancel &&
+            save.Parent == cancel.Parent && ButtonsInReadingOrder(save.Parent!.Controls.OfType<Button>().ToArray(),
+                [T("Zapisz ustawienia", "Save settings"), T("Anuluj zmiany", "Cancel changes")]),
+            $"Zapis przed anulowaniem w układzie, drzewie dostępności i kolejności Tab, {lang}");
+
+        string releaseNotes = ProductInfo.InstalledReleaseNotes();
+        Check(releaseNotes.Contains(T("stałą nazwę", "stable name")) && releaseNotes.Contains(T("Skopiować", "copy"),
+            StringComparison.OrdinalIgnoreCase), $"Opis zainstalowanego wydania jest w EXE po {lang}");
+        using var whatsNew = new UpdateCompletedDialog(AppTheme.Dark, releaseNotes);
+        var text = Descendants(whatsNew).OfType<TextBox>().Single();
+        Check(whatsNew.AccessibilityObject.Name == whatsNew.Text && whatsNew.Text.Contains(ProductInfo.VersionText) &&
+            text.ReadOnly && text.Multiline && text.TabStop && text.Text == releaseNotes && whatsNew.ActiveControl == text &&
+            text.AccessibilityObject.Name == T("Opis zmian", "Release notes"), $"Fokus i pole opisu tylko do odczytu, {lang}");
+        var newButtons = Descendants(whatsNew).OfType<Button>().ToArray();
+        Check(newButtons.All(HasAccessibleName) && ButtonsInReadingOrder(newButtons,
+                [T("Skopiuj do schowka", "Copy to clipboard"), T("Otwórz hyperprosz", "Open hyperprosz"), T("Zamknij", "Close")]) &&
+            newButtons[1].DialogResult == DialogResult.OK && whatsNew.CancelButton == newButtons[2],
+            $"Kolejność i akcje Kopiuj, Otwórz i Zamknij, {lang}");
+
+        static bool ButtonsInReadingOrder(Button[] buttons, string[] names) =>
+            buttons.Select(button => button.AccessibilityObject.Name).SequenceEqual(names) &&
+            buttons.Select(button => button.TabIndex).SequenceEqual(Enumerable.Range(0, names.Length)) &&
+            buttons.Select(button => button.Left).Distinct().Count() == buttons.Length &&
+            buttons.Select(button => button.Left).SequenceEqual(buttons.Select(button => button.Left).Order());
 
         static bool HasAccessibleName(Control control) => control.TabStop && !string.IsNullOrWhiteSpace(control.AccessibilityObject.Name);
     }
