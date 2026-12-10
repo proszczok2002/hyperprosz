@@ -23,7 +23,9 @@ internal static class WindowShortcutAudit
             var tray = (TrayIcon)typeof(MainForm).GetField("tray", InstancePrivate)!.GetValue(form)!;
             var save = typeof(MainForm).GetMethod("SaveSettings", InstancePrivate)!;
             bool reserved = RegisterHotKey(0, CompetitorId, ShiftControl, (uint)Keys.F11);
-            Require(reserved, $"Ctrl+Shift+F11 should start unregistered, Win32 {Marshal.GetLastPInvokeError()}.");
+            int reservationError = Marshal.GetLastPInvokeError();
+            Require(reserved || reservationError == TrayIcon.HotkeyAlreadyRegistered,
+                $"Could not probe Ctrl+Shift+F11, Win32 {reservationError}.");
             try
             {
                 Press(tray);
@@ -41,6 +43,15 @@ internal static class WindowShortcutAudit
             {
                 if (reserved)
                     Require(UnregisterHotKey(0, CompetitorId), "Could not release the competing shortcut.");
+            }
+
+            if (!reserved)
+            {
+                SetShortcut(false);
+                Require(!form.Visible && !AppSettings.Read(config).ToggleWindowShortcut,
+                    "An existing registration must leave the shortcut opt-in and allow it to be disabled.");
+                Console.WriteLine("OK  Inna aplikacja trzyma skrót w tej sesji. Sprawdzono informację o kolizji i wyłączenie opcji.");
+                return;
             }
 
             SetShortcut(true);

@@ -59,6 +59,11 @@ internal static class Program
                 VerifyQuadAsync().GetAwaiter().GetResult();
                 return 0;
             }
+            if (args is ["--quad-panel-hardware"])
+            {
+                QuadPanelAudit.CheckHardwareAsync().GetAwaiter().GetResult();
+                return 0;
+            }
             if (args.Contains("--quad-settings"))
             {
                 Console.WriteLine(QuadCastController.ReadAsync(CancellationToken.None).GetAwaiter().GetResult());
@@ -131,6 +136,10 @@ internal static class Program
         Check(QuadCast.ParseEvent([0x77, 0x05, 2]) == new HardwareUpdate(HardwareSignal.QuadCastPattern, 2) &&
             QuadCast.ParseEvent([0x77, 0x06, 1]) == new HardwareUpdate(HardwareSignal.QuadCastTouchMute, 1) &&
             QuadCast.ParseEvent([0x77, 0x05, 4]) is null, "Raporty charakterystyki i wyciszenia QuadCast 2");
+        var (lightHeader, lightData) = QuadCastLighting.OffReports();
+        Check(lightHeader is [0, 0x04, 0xf2, 0, 0, 0, 0, 0, 0, 1, ..] && lightHeader.Length == 65 &&
+            lightData is [0, 0x81, 0, 0, 0, 0x81, ..] && lightData.Length == 65 && lightData.Skip(6).All(value => value == 0),
+            "Dwa raporty wygaszenia LED tylko dla kontrolera QuadCast 2");
         Check(QuadCastController.ReadValue([0x77, 0x85, 2], 0x85) == 2 &&
             QuadCastController.ReadValue([0, 0x77, 0x88, 85], 0x85) is null, "Filtrowanie odpowiedzi QuadCast 2 według polecenia");
 
@@ -182,10 +191,11 @@ internal static class Program
         Check(preferences.WithEnabled(false).SelectText(batch) == "", "Wyłączenie globalne zatrzymuje automatyczną mowę");
 
         var defaultAnnouncements = new AnnouncementPreferences();
-        Check(Enum.GetValues<HardwareSignal>().Count(defaultAnnouncements.Includes) == 4 &&
+        Check(Enum.GetValues<HardwareSignal>().Count(defaultAnnouncements.Includes) == 5 &&
               defaultAnnouncements.Includes(HardwareSignal.QuadCastInput) && defaultAnnouncements.Includes(HardwareSignal.QuadCastPattern) &&
-              defaultAnnouncements.Includes(HardwareSignal.QuadCastTouchMute) && defaultAnnouncements.Includes(HardwareSignal.QuadCastInputMute),
-              "Domyślnie wyłączone wszystkie komunikaty słuchawek, włączone cztery QuadCast 2");
+              defaultAnnouncements.Includes(HardwareSignal.QuadCastTouchMute) && defaultAnnouncements.Includes(HardwareSignal.QuadCastInputMute) &&
+              defaultAnnouncements.Includes(HardwareSignal.QuadCastHighPass),
+              "Domyślnie wyłączone wszystkie komunikaty słuchawek, włączone pięć QuadCast 2");
 
         string directory = Path.Combine(AppContext.BaseDirectory, $"portable-check-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -196,6 +206,7 @@ internal static class Program
             var defaults = AppSettings.LoadOrCreate(path);
             Check(File.Exists(path) && defaults.Language == UiLanguage.Polish && defaults.Theme == AppTheme.Dark &&
                   !defaults.StartWithWindows && defaults.ApplyDeviceChangesImmediately, "Pierwsze uruchomienie tworzy przenośny config.ini");
+            Check(!defaults.QuadCastLightsOff, "QuadCast 2 pozostawia fabryczne podświetlenie przy pierwszym uruchomieniu");
             Check(!defaults.ToggleWindowShortcut && File.ReadAllText(path).Contains("ToggleWindowShortcut=false", StringComparison.Ordinal),
                 "Nowy przenośny INI domyślnie wyłącza Ctrl+Shift+F11");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
@@ -205,7 +216,7 @@ internal static class Program
             {
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
-                ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true,
+                ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true, QuadCastLightsOff = true,
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
@@ -216,6 +227,7 @@ internal static class Program
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
             Check(saved.ToggleWindowShortcut, "Włączenie skrótu zachowane w przenośnym INI");
+            Check(saved.QuadCastLightsOff, "Wygaszanie zachowane w przenośnym INI");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
             File.Delete(path);
@@ -228,6 +240,7 @@ internal static class Program
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
             Check(!partial.ToggleWindowShortcut, "Starszy INI pozostawia nowy skrót wyłączony");
+            Check(!partial.QuadCastLightsOff, "Starszy INI pozostawia fabryczne podświetlenie");
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled && partial.ApplyDeviceChangesImmediately &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
                   !partial.Announcements.Includes(HardwareSignal.HeadsetMicrophone) && !partial.Announcements.Includes(HardwareSignal.HeadsetInput),
@@ -399,8 +412,10 @@ internal static class Program
             $"Wersja w nazwie okna i mowie zasobnika oraz wspólna ikona, {lang}");
         var complete = Descendants(form).ToArray();
         var tabs = complete.OfType<TabControl>().Single();
-        Check(NativeTabAudit.HasNativeHeaders(tabs, [T("Słuchawki", "Headset"), T("Korektor", "Equalizer"), "QuadCast 2"]),
-            $"Natywne nazwy, role i wybór trzech zakładek dostępne dla czytnika, {lang}");
+        Check(NativeTabAudit.HasNativeHeaders(tabs, [T("Ustawienia słuchawek", "Headset settings"),
+            T("Korektor słuchawek", "Headset equalizer"), T("Ustawienia mikrofonu", "Microphone settings"),
+            T("Ustawienia dźwięku mikrofonu", "Microphone sound settings")]),
+            $"Natywne nazwy, role i wybór czterech zakładek dostępne dla czytnika, {lang}");
         Check(form.BackColor == (SystemInformation.HighContrast ? SystemColors.Control : AppAppearance.DarkSurface) &&
             form.ForeColor == (SystemInformation.HighContrast ? SystemColors.ControlText : AppAppearance.DarkText),
             $"Paleta XMLatora i poszanowanie wysokiego kontrastu, {lang}");
@@ -411,8 +426,9 @@ internal static class Program
                 throw new InvalidOperationException($"Brak dostępnej nazwy lub miejsca w obiegu Tab. Typ {control.GetType().Name}, tekst {control.Text}.");
         }
         Check(namedInputs.Length >= 30, $"Nazwy dostępności i TabStop dla {namedInputs.Length} pól, {lang}");
-        var live = complete.OfType<CheckBox>().Single(check => check is not DeviceCheckBox);
-        Check(complete.OfType<DeviceCheckBox>().Count() == 7 && live.Checked && live.Parent == tabs.Parent &&
+        var live = complete.OfType<CheckBox>().Single(check => check.AccessibleName == T("Stosuj zmiany ustawień w locie",
+            "Apply device settings as you change them"));
+        Check(complete.OfType<DeviceCheckBox>().Count() == 8 && live.Checked && live.Parent == tabs.Parent &&
             live.TabIndex + 1 == tabs.TabIndex && live.AccessibilityObject.Name == T("Stosuj zmiany ustawień w locie",
                 "Apply device settings as you change them"),
             $"Nazwane i domyślne stosowanie w locie w obiegu Tab przed zakładkami, {lang}");
@@ -585,8 +601,8 @@ internal static class Program
             $"Zapis przed anulowaniem w układzie, drzewie dostępności i kolejności Tab, {lang}");
 
         string releaseNotes = ProductInfo.InstalledReleaseNotes();
-        Check(releaseNotes.Contains("Ctrl+Shift+F11", StringComparison.Ordinal) &&
-            releaseNotes.Contains(T("domyślnie wyłączony", "off by default"), StringComparison.Ordinal),
+        Check(releaseNotes.Contains(T("filtr górnoprzepustowy", "high-pass filter"), StringComparison.Ordinal) &&
+            releaseNotes.Contains(T("Podświetlenie QuadCast 2", "lighting"), StringComparison.Ordinal),
             $"Opis zainstalowanego wydania jest w EXE po {lang}");
         using var whatsNew = new UpdateCompletedDialog(AppTheme.Dark, releaseNotes);
         var text = Descendants(whatsNew).OfType<TextBox>().Single();

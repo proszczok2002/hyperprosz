@@ -10,7 +10,7 @@ internal sealed record EndpointState(string Id, float Scalar, bool Muted)
 internal sealed record AudioPair(EndpointState? Playback, EndpointState? Capture);
 internal enum AudioFlow { Playback, Capture }
 
-internal static class WindowsAudio
+internal static partial class WindowsAudio
 {
     public const string CloudName = "HyperX Cloud III S Wireless";
     public const string QuadCastName = "HyperX QuadCast 2";

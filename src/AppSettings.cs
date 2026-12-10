@@ -16,6 +16,7 @@ internal sealed record AppSettings
     public bool StartWithWindows { get; init; }
     public bool ToggleWindowShortcut { get; init; }
     public bool ApplyDeviceChangesImmediately { get; init; } = true;
+    public bool QuadCastLightsOff { get; init; }
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
     public int UpdateIntervalMinutes { get; init; } = DefaultUpdateIntervalMinutes;
@@ -82,6 +83,7 @@ internal sealed record AppSettings
             StartWithWindows = Flag("Interface.StartWithWindows", false),
             ToggleWindowShortcut = Flag("Interface.ToggleWindowShortcut", false),
             ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
+            QuadCastLightsOff = Flag("Devices.QuadCastLightsOff", false),
             AutomaticUpdates = Flag("Updates.Automatic", true),
             UpdateIntervalMinutes = ReadUpdateInterval(Value("Updates.IntervalMinutes"), Value("Updates.IntervalDays")),
             LastUpdateCheck = DateTimeOffset.TryParseExact(Value("Updates.LastCheckUtc"), "O", CultureInfo.InvariantCulture,
@@ -123,6 +125,7 @@ internal sealed record AppSettings
             "",
             "[Devices]",
             $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",
+            $"QuadCastLightsOff={Flag(QuadCastLightsOff)}",
             "",
             "[NVDA]",
             $"Enabled={Flag(Announcements.Enabled)}"

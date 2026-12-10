@@ -27,9 +27,15 @@ Przenośny program dla Windows do obsługi słuchawek HyperX Cloud III S Wireles
 
 Wybierz **Ustawienia…**. Zmiany w tym oknie zatwierdzasz przyciskiem **Zapisz**. Na karcie **Ogólne** ustawisz polski, angielski lub język Windows, motyw ciemny, jasny lub systemowy, i autostart. Ciemny motyw jest domyślny. Język dotyczy też tekstu wysyłanego do NVDA.
 
-Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 15 typów komunikatów. W nowych ustawieniach wszystkie komunikaty słuchawek są odznaczone. Z istniejącego INI aplikacja odczytuje zapisane wybory. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
+Naciśnij **Alt+V** i wybierz **Ustawienia komunikatów…**, żeby trafić na karty Cloud III S i QuadCast 2. Możesz przełączyć każdy z 16 typów komunikatów. W nowych ustawieniach wszystkie komunikaty słuchawek są odznaczone. Z istniejącego INI aplikacja odczytuje zapisane wybory. Poziomy i wyciszenie mikrofonów mają własne pola. Krótkie komunikaty podają stan, na przykład „Mikrofon wyciszony sprzętowo”. Pełny odczyt z zasobnika grupuje stany według urządzeń. Spacja zmienia zaznaczenie, **Zapisz** zatwierdza, a **Escape** anuluje. Menu **NVDA** ma również próbę mowy.
 
 Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyperprosz\komunikaty.json`, jeśli taki plik istnieje. Komunikaty słuchawek otrzymują nowe wartości domyślne.
+
+## Ustawienia mikrofonu
+
+Na karcie **Ustawienia mikrofonu** znajdziesz charakterystykę, wyciszenie sprzętowe i podświetlenie. **Ustawienia dźwięku mikrofonu** zawierają poziom i wyciszenie w Windows, odsłuch oraz sprzętowy **Filtr górnoprzepustowy mikrofonu**. Karta **Korektor słuchawek** reguluje pasma Cloud III S.
+
+**Wyłącz podświetlenie QuadCast 2** wygasza LED-y podczas pracy hyperprosz, także w zasobniku. Mikrofon odzyskuje własne podświetlenie, gdy wyłączysz tę opcję lub zakończysz aplikację. **Włącz odsłuch przez domyślne wyjście Windows** kieruje dźwięk mikrofonu na bieżące domyślne wyjście. Odsłuch działa w ramach sesji i ma osobny poziom, domyślnie 25 procent. Użyj słuchawek, żeby głośniki nie wracały przez mikrofon.
 
 ## Zasobnik i autostart
 

@@ -121,7 +121,8 @@ internal sealed class SettingsDialog : Form
             (HardwareSignal.QuadCastPattern, T("Charakterystyka kierunkowa", "Polar pattern")),
             (HardwareSignal.QuadCastInput, T("Poziom mikrofonu QuadCast 2", "QuadCast 2 microphone level")),
             (HardwareSignal.QuadCastTouchMute, T("Sprzętowe wyciszenie QuadCast 2", "QuadCast 2 hardware mute")),
-            (HardwareSignal.QuadCastInputMute, T("Wyciszenie QuadCast 2 w Windows", "QuadCast 2 mute in Windows"))
+            (HardwareSignal.QuadCastInputMute, T("Wyciszenie QuadCast 2 w Windows", "QuadCast 2 mute in Windows")),
+            (HardwareSignal.QuadCastHighPass, T("Filtr górnoprzepustowy", "High-pass filter"))
         ]));
 
         var save = new Button { Text = T("&Zapisz", "&Save"), AccessibleName = T("Zapisz ustawienia", "Save settings"),

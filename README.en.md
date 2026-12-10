@@ -27,9 +27,15 @@ A portable Windows app for the HyperX Cloud III S Wireless headset and HyperX Qu
 
 Open **Settings…**. Use **Save** to confirm changes in this dialog. The **General** tab lets you choose Polish, English or the Windows display language, a dark, light or system theme, and startup. The dark theme is the default. The selected language is also used for text sent to NVDA.
 
-Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 15 types of announcements has its own checkbox. Every headset announcement is off by default in new settings. The app reads any existing selections from the INI. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
+Press **Alt+V** and choose **Announcement settings…** to reach the Cloud III S and QuadCast 2 tabs. Each of the 16 types of announcements has its own checkbox. Every headset announcement is off by default in new settings. The app reads any existing selections from the INI. Microphone levels and mute states have their own options. Short announcements give the state, for example “Microphone muted on the device.” The full tray readout groups states by device. Press Space to toggle, **Save** to apply, or **Escape** to cancel. The **NVDA** menu also has a speech test.
 
 On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komunikaty.json` if the file exists. Headset announcements use the new defaults.
+
+## Microphone settings
+
+**Microphone settings** contains polar pattern, hardware mute and lighting. **Microphone sound settings** holds the Windows input level and mute, monitoring and the device's **Microphone high-pass filter**. **Headset equalizer** adjusts the Cloud III S bands.
+
+**Turn off QuadCast 2 lighting** keeps the LEDs off while hyperprosz runs, including in the notification area. The microphone resumes its own lighting when you clear the option or exit the app. **Enable monitoring through the default Windows output** plays the microphone through the current default device. Monitoring runs for the session and has its own level, initially 25 percent. Use headphones to prevent speaker feedback.
 
 ## Notification area and Windows startup
 

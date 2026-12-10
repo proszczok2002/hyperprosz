@@ -28,7 +28,12 @@ The tested QuadCast 2 was `03F0:07B4` with a separate `03F0:09AF` controller. Th
 | Gain and Windows mute | The Windows input level matched the hardware gain during the observed change from 85 to 83. Windows and HID level reports are combined into one announcement. |
 | Hardware mute | HID read, write and event tracking. The touch button changes the same state. |
 | Polar patterns | Opens and sets all four patterns. The tested QuadCast 2 confirmed all four. |
-| Lighting, hardware monitoring and firmware | These are separate device functions outside the implemented controls. |
+| Lighting | HID feature reports on the 65-byte `FF90:FF00` collection of `03F0:09AF`. The physical controller accepted the off frames during a short test. Frames must be repeated while the app runs. The LED protocol provides no brightness readback. |
+| High-pass filter | Reports `77 87` and `77 07` on `07B4`. The physical test confirmed the changed value and restored the original one. |
+| Monitoring | Shared-mode WASAPI routes QuadCast 2 samples to the default Windows output. This unit rejected the `77 8A` monitor-mix query from the QuadCast 2 S command set. |
+| Multiband equalizer and reverb | No hardware support was confirmed in the manual or available command maps for this model. |
+
+[QuadCast 2 lighting protocol](https://github.com/ShayanGsh/castlight#how-it-works) · [OpenHyperX command IDs](https://github.com/chase-irql/OpenHyperX/blob/main/src/OpenHyperX.Devices.QuadCast/QuadCastCommandIds.cs) · [WASAPI](https://learn.microsoft.com/en-us/windows/win32/coreaudio/wasapi)
 
 [HyperX QuadCast 2](https://hyperx.com/products/hyperx-quadcast-2-usb-microphone) · [Linux HID mute event](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/heads/master/drivers/hid/hid-hyperx.c) · [OpenRGB hardware identifiers](https://gitlab.com/CalcProgrammer1/OpenRGB/-/issues/5149) · [OpenHyperX command map](https://github.com/chase-irql/OpenHyperX/blob/0ff65425bbe18218fe6024ad048dea4a96d83bc9/quadcast/hyperx_quadcast.md)
 

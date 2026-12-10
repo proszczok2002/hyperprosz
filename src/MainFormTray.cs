@@ -15,7 +15,7 @@ internal sealed partial class MainForm
     private static readonly HardwareSignal[] TrayQuadCastSignals =
     [
         HardwareSignal.QuadCastPattern, HardwareSignal.QuadCastTouchMute,
-        HardwareSignal.QuadCastInput, HardwareSignal.QuadCastInputMute
+        HardwareSignal.QuadCastInput, HardwareSignal.QuadCastInputMute, HardwareSignal.QuadCastHighPass
     ];
 
     private ContextMenuStrip? trayMenu;

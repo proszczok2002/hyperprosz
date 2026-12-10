@@ -16,7 +16,8 @@ internal enum HardwareSignal
     QuadCastInputMute,
     HeadsetVoicePrompts,
     HeadsetAutoOff,
-    HeadsetEqualizer
+    HeadsetEqualizer,
+    QuadCastHighPass
 }
 
 internal readonly record struct HardwareUpdate(HardwareSignal Signal, int? Value, bool Announce = true);
@@ -91,6 +92,9 @@ internal sealed class HardwareNotifications
         HardwareSignal.HeadsetInputMute or HardwareSignal.QuadCastInputMute => value == 1
             ? T("Mikrofon wyciszony w Windows.", "Microphone muted in Windows.")
             : T("Mikrofon odciszony w Windows.", "Microphone unmuted in Windows."),
+        HardwareSignal.QuadCastHighPass => value == 1
+            ? T("Filtr górnoprzepustowy włączony.", "High-pass filter on.")
+            : T("Filtr górnoprzepustowy wyłączony.", "High-pass filter off."),
         HardwareSignal.QuadCastPattern
             => T("Charakterystyka. ", "Pattern. ") + QuadCastController.Label((QuadPolarPattern)value) + ".",
         HardwareSignal.HeadsetVoicePrompts => value == 1

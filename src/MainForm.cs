@@ -14,7 +14,7 @@ internal sealed partial class MainForm : Form
 
     private readonly CancellationTokenSource closing = new();
     private readonly NativeTabs tabs = new() { Dock = DockStyle.Fill, TabIndex = 2 };
-    private readonly TabPage quadPage = new("QuadCast 2");
+    private readonly TabPage quadPage = new(T("Ustawienia mikrofonu", "Microphone settings"));
     private readonly TextBox headsetStatus = Readout(T("Stan słuchawek", "Headset status"), 62);
     private readonly TextBox physicalMute = Readout(T("Wyciszenie sprzętowe QuadCast 2", "QuadCast 2 hardware mute"), 42);
     private readonly TextBox result = Readout(T("Komunikat hyperprosz", "hyperprosz message"), 42);
@@ -112,9 +112,10 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(Footer(), 0, 4);
         Controls.Add(root);
 
-        var headsetPage = new TabPage(T("Słuchawki", "Headset"));
-        var eqPage = new TabPage(T("Korektor", "Equalizer"));
-        tabs.TabPages.AddRange([headsetPage, eqPage, quadPage]);
+        var headsetPage = new TabPage(T("Ustawienia słuchawek", "Headset settings"));
+        var eqPage = new TabPage(T("Korektor słuchawek", "Headset equalizer"));
+        var quadSoundPage = new TabPage(T("Ustawienia dźwięku mikrofonu", "Microphone sound settings"));
+        tabs.TabPages.AddRange([headsetPage, eqPage, quadPage, quadSoundPage]);
 
         var headsetGrid = Page(headsetPage);
         Add(headsetGrid, headsetStatus);
@@ -153,7 +154,9 @@ internal sealed partial class MainForm : Form
             quadPattern.SelectedIndex = pattern is { } value ? (int)value : -1;
         });
         BuildQuadSettings(quadGrid);
-        quadAudio = new AudioControls(this, quadGrid, T("Wejście QuadCast 2 w Windows", "QuadCast 2 input in Windows"), "QuadCast 2", hasPlayback: false);
+        var quadSound = Page(quadSoundPage);
+        BuildQuadPanel(quadGrid, quadSound);
+        quadAudio = new AudioControls(this, quadSound, T("Wejście QuadCast 2 w Windows", "QuadCast 2 input in Windows"), "QuadCast 2", hasPlayback: false);
 
         DisplayCloud(new());
         result.Text = T("F5 odświeża stan. F6 przenosi do komunikatu.", "F5 refreshes devices. F6 focuses the status message.");

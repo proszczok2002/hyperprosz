@@ -73,6 +73,7 @@ internal static class PostUpdateAudit
         CheckFinishedUpdate(open: false);
         CheckFinishedUpdate(open: true);
         CheckSettingsButtons();
+        CheckQuadPanel();
         CheckFocusObserver();
         CheckTrayUpdate();
 
@@ -134,6 +135,49 @@ internal static class PostUpdateAudit
                 catch (Exception exception) { failure = exception; settings.Close(); }
             };
             Require(settings.ShowDialog() == DialogResult.Cancel, "Cancel should close the Settings dialog.");
+            if (failure is not null)
+                throw failure;
+        }
+
+        void CheckQuadPanel()
+        {
+            using var form = new MainForm(startHardware: false);
+            var tabs = Descendants(form).OfType<TabControl>().Single();
+            var device = tabs.TabPages[2];
+            var sound = tabs.TabPages[3];
+            string[] names = [
+                T("Wycisz sprzętowo mikrofon", "Hardware mute for microphone"),
+                T("Wyłącz podświetlenie QuadCast 2", "Turn off QuadCast 2 lighting"),
+                T("Filtr górnoprzepustowy mikrofonu", "Microphone high-pass filter"),
+                T("Włącz odsłuch przez domyślne wyjście Windows", "Enable monitoring through the default Windows output")
+            ];
+            var controls = names.Select((name, index) => Descendants(index < 2 ? device : sound).OfType<CheckBox>()
+                .Single(box => box.AccessibleName == name)).ToArray();
+            Exception? failure = null;
+            form.Shown += async (_, _) =>
+            {
+                try
+                {
+                    Require(tabs.TabPages.Count == 4 && device.Text == T("Ustawienia mikrofonu", "Microphone settings") &&
+                        sound.Text == T("Ustawienia dźwięku mikrofonu", "Microphone sound settings"),
+                        "The microphone hardware and sound have separate tabs following the headset equalizer.");
+                    form.DisplayQuadSettings(new(QuadPolarPattern.Stereo, true, 85, false));
+                    tabs.SelectedTab = device;
+                    controls[^1].Enabled = true; // Expose the option for focus without starting live audio.
+                    foreach (var box in controls)
+                    {
+                        tabs.SelectedTab = controls.Take(2).Contains(box) ? device : sound;
+                        box.Focus();
+                        Require(box.Focused && box.TabStop && box.AccessibilityObject.Role == AccessibleRole.CheckButton,
+                            "The microphone control must have a native keyboard focus and checkbox role.");
+                        Log("Panel mikrofonu: " + box.AccessibleName);
+                        await Task.Delay(520);
+                    }
+                }
+                catch (Exception exception) { failure = exception; }
+                finally { form.Close(); }
+            };
+            form.ShowDialog();
             if (failure is not null)
                 throw failure;
         }

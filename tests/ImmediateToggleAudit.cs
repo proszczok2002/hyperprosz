@@ -34,12 +34,18 @@ internal static class ImmediateToggleAudit
         var output = Find<TextBox>(form, "Komunikat hyperprosz");
         var headsetPage = tabs.TabPages[0];
         var quadPage = tabs.TabPages[2];
+        var quadSound = tabs.TabPages[3];
         var voice = Find<DeviceCheckBox>(headsetPage, "Włącz komunikaty głosowe");
         var timer = Find<ComboBox>(headsetPage, "Wyłącz po bezczynności");
         var pattern = Find<ComboBox>(quadPage, "Charakterystyka kierunkowa");
         var quadMute = Find<DeviceCheckBox>(quadPage, "Wycisz sprzętowo mikrofon");
-        var quadWindowsMute = Find<DeviceCheckBox>(quadPage, "Wycisz mikrofon w Windows");
-        var quadLevel = Find<NumericUpDown>(quadPage, "Poziom wejścia mikrofonu (%)");
+        var quadWindowsMute = Find<DeviceCheckBox>(quadSound, "Wycisz mikrofon w Windows");
+        var quadLevel = Find<NumericUpDown>(quadSound, "Poziom wejścia mikrofonu (%)");
+        var filter = Find<DeviceCheckBox>(quadSound, "Filtr górnoprzepustowy mikrofonu");
+        var lighting = Find<CheckBox>(quadPage, "Wyłącz podświetlenie QuadCast 2");
+        var lightStatus = Find<TextBox>(quadPage, "Stan sterowania podświetleniem");
+        var monitor = Find<CheckBox>(quadSound, "Włącz odsłuch przez domyślne wyjście Windows");
+        var monitorLevel = Find<NumericUpDown>(quadSound, "Poziom odsłuchu (%)");
 
         await WaitUntil(() => voice.Enabled && timer.Enabled && pattern.Enabled && quadMute.Enabled && quadWindowsMute.Enabled, cancellation);
         Require(live.Checked, "Tryb w locie jest zaznaczony od uruchomienia.");
@@ -77,7 +83,7 @@ internal static class ImmediateToggleAudit
 
         tabs.SelectedIndex = 2;
         var quad = await QuadCastController.ReadAsync(cancellation);
-        if (quad is not { Pattern: { } originalPattern, Muted: { } originalQuadMute })
+        if (quad is not { Pattern: { } originalPattern, Muted: { } originalQuadMute, HighPass: { } originalFilter })
             throw new IOException("Brak początkowego odczytu QuadCast 2.");
         var windows = ReadQuadWindows();
         int livePattern = ((int)originalPattern + 2) % pattern.Items.Count;
@@ -90,6 +96,11 @@ internal static class ImmediateToggleAudit
             var written = await QuadCastController.ReadAsync(cancellation);
             Require((int?)written.Pattern == livePattern && written.Muted == originalQuadMute,
                 "Ostatnia z szybkich zmian charakterystyki zapisuje się w locie bez zmiany sprzętowego wyciszenia.");
+            tabs.SelectedTab = quadSound;
+            filter.Checked = !originalFilter;
+            await Confirm(HardwareSignal.QuadCastHighPass, originalFilter ? 0 : 1);
+            Require((await QuadCastController.ReadAsync(cancellation)).HighPass == !originalFilter,
+                "Przełącznik filtra zapisuje ustawienie sprzętowe w locie.");
             quadLevel.Value = liveLevel;
             await Confirm(HardwareSignal.QuadCastInput, liveLevel);
             Require(ReadQuadWindows() is { } atLive && atLive.Percent == liveLevel && atLive.Muted == windows.Muted,
@@ -98,29 +109,54 @@ internal static class ImmediateToggleAudit
             live.Checked = false;
             pattern.SelectedIndex = (int)originalPattern;
             quadLevel.Value = windows.Percent;
+            filter.Checked = originalFilter;
             if (!windows.Muted)
                 quadWindowsMute.Checked = true;
             await Task.Delay(600, cancellation);
             var held = await QuadCastController.ReadAsync(cancellation);
-            Require((int?)held.Pattern == livePattern && ReadQuadWindows().Percent == liveLevel &&
+            Require((int?)held.Pattern == livePattern && held.HighPass == !originalFilter && ReadQuadWindows().Percent == liveLevel &&
                 ReadQuadWindows().Muted == windows.Muted, "Po odznaczeniu pola charakterystyka, poziom i wyciszenie czekają na Zastosuj.");
 
+            tabs.SelectedTab = quadPage;
             Find<Button>(quadPage, "Zastosuj ustawienia QuadCast 2").PerformClick();
             await Confirm(HardwareSignal.QuadCastPattern, (int)originalPattern);
             Require(ReadQuadWindows().Percent == liveLevel, "Zastosuj ustawienia QuadCast 2 zapisuje sprzęt bez zatwierdzania sekcji Windows.");
-            Find<Button>(quadPage, "Zastosuj zmiany w Windows, QuadCast 2").PerformClick();
+            Require((await QuadCastController.ReadAsync(cancellation)).HighPass == !originalFilter,
+                "Zapis charakterystyki nie zatwierdza szkicu filtra na drugiej karcie.");
+            tabs.SelectedTab = quadSound;
+            Find<Button>(quadSound, "Zastosuj filtr").PerformClick();
+            await Confirm(HardwareSignal.QuadCastHighPass, originalFilter ? 1 : 0);
+            Require((await QuadCastController.ReadAsync(cancellation)).HighPass == originalFilter,
+                "Przycisk Zastosuj filtr potwierdza odczyt na karcie dźwięku.");
+            Find<Button>(quadSound, "Zastosuj zmiany w Windows, QuadCast 2").PerformClick();
             await Confirm(HardwareSignal.QuadCastInput, windows.Percent);
             var manuallySaved = ReadQuadWindows();
             Require(manuallySaved.Percent == windows.Percent && manuallySaved.Muted,
                 "Osobny przycisk Windows zatwierdza poziom i wybrane wyciszenie razem.");
 
-            if (!originalQuadMute)
-            {
-                live.Checked = true;
-                quadMute.Checked = true;
-                await Confirm(HardwareSignal.QuadCastTouchMute, 1);
-                Require((await QuadCastController.ReadAsync(cancellation)).Muted == true, "Sprzętowe wyciszenie QuadCast 2 działa w locie.");
-            }
+            monitorLevel.Value = 0;
+            monitor.AccessibilityObject.DoDefaultAction();
+            await WaitUntil(() => monitor.Checked && output.Text == "Odsłuch mikrofonu włączony.", cancellation);
+            monitor.AccessibilityObject.DoDefaultAction();
+            await WaitUntil(() => !monitor.Checked && monitor.Enabled && output.Text == "Odsłuch mikrofonu wyłączony.", cancellation);
+            Console.WriteLine("OK  Przełącznik uruchomił i zatrzymał rzeczywisty odsłuch przy poziomie ustawionym na zero.");
+
+            tabs.SelectedTab = quadPage;
+            live.Checked = true;
+            quadMute.Checked = !originalQuadMute;
+            await Confirm(HardwareSignal.QuadCastTouchMute, originalQuadMute ? 0 : 1);
+            Require((await QuadCastController.ReadAsync(cancellation)).Muted == !originalQuadMute,
+                "Sprzętowy przełącznik QuadCast 2 zmienia wyciszenie.");
+            quadMute.Checked = originalQuadMute;
+            await Confirm(HardwareSignal.QuadCastTouchMute, originalQuadMute ? 1 : 0);
+            Require((await QuadCastController.ReadAsync(cancellation)).Muted == originalQuadMute,
+                "Sprzętowy przełącznik QuadCast 2 przywraca wyciszenie.");
+
+            lighting.AccessibilityObject.DoDefaultAction();
+            await WaitUntil(() => lighting.Checked && lightStatus.Text == "Wysyłam wygaszenie do kontrolera.", cancellation);
+            lighting.AccessibilityObject.DoDefaultAction();
+            await WaitUntil(() => !lighting.Checked && lightStatus.Text == "Sterowanie podświetleniem przez mikrofon.", cancellation);
+            Console.WriteLine("OK  Przełącznik podświetlenia na karcie charakterystyki uruchomił i zwolnił sterowanie LED.");
         }
         finally
         {
@@ -130,9 +166,10 @@ internal static class ImmediateToggleAudit
                 using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(7));
                 var current = await QuadCastController.ReadAsync(recovery.Token);
                 var restored = await QuadCastController.ChangeAsync(current.Pattern == originalPattern ? null : originalPattern,
-                    current.Muted == originalQuadMute ? null : originalQuadMute, recovery.Token);
-                Require(restored.Pattern == originalPattern && restored.Muted == originalQuadMute,
-                    "Przywrócono pierwotną charakterystykę i wyciszenie sprzętowe QuadCast 2.");
+                    current.Muted == originalQuadMute ? null : originalQuadMute, recovery.Token,
+                    highPass: current.HighPass == originalFilter ? null : originalFilter);
+                Require(restored.Pattern == originalPattern && restored.Muted == originalQuadMute && restored.HighPass == originalFilter,
+                    "Przywrócono pierwotną charakterystykę, wyciszenie sprzętowe i filtr QuadCast 2.");
             }
             finally { RestoreAudio(ReadQuadWindows, windows, HardwareSignal.QuadCastInput); }
         }

@@ -16,7 +16,7 @@ internal sealed class AnnouncementPreferences(bool enabled = true, IEnumerable<H
 
     internal static bool EnabledByDefault(HardwareSignal signal) =>
         signal is HardwareSignal.QuadCastPattern or HardwareSignal.QuadCastTouchMute or HardwareSignal.QuadCastInput
-            or HardwareSignal.QuadCastInputMute;
+            or HardwareSignal.QuadCastInputMute or HardwareSignal.QuadCastHighPass;
 
     public bool Includes(HardwareSignal signal) => !excludedSignals.Contains(signal);
 

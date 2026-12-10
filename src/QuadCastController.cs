@@ -10,15 +10,18 @@ internal enum QuadPolarPattern : byte
     Bidirectional
 }
 
-internal sealed record QuadSettings(QuadPolarPattern? Pattern = null, bool? Muted = null, int? Gain = null);
+internal sealed record QuadSettings(QuadPolarPattern? Pattern = null, bool? Muted = null, int? Gain = null,
+    bool? HighPass = null);
 
 internal static class QuadCastController
 {
     private const byte Marker = 0x77;
     private const byte SetPattern = 0x05;
     private const byte SetMute = 0x06;
+    private const byte SetHighPass = 0x07;
     private const byte GetPattern = 0x85;
     private const byte GetMute = 0x86;
+    private const byte GetHighPass = 0x87;
     private const byte GetGain = 0x88;
     private const int PacketLength = 64;
     private static readonly SemaphoreSlim transaction = new(1);
@@ -46,7 +49,8 @@ internal static class QuadCastController
         finally { transaction.Release(); }
     }
 
-    public static async Task<QuadSettings> ChangeAsync(QuadPolarPattern? pattern, bool? muted, CancellationToken cancellation)
+    public static async Task<QuadSettings> ChangeAsync(QuadPolarPattern? pattern, bool? muted,
+        CancellationToken cancellation, bool? highPass = null)
     {
         if (pattern is not null and not (>= QuadPolarPattern.Cardioid and <= QuadPolarPattern.Bidirectional))
             throw new ArgumentOutOfRangeException(nameof(pattern));
@@ -56,14 +60,19 @@ internal static class QuadCastController
         {
             var controller = Find() ?? throw new IOException(T("Podłącz kontroler USB QuadCast 2.", "Connect the QuadCast 2 USB microphone."));
             using var stream = controller.Open(FileAccess.ReadWrite);
+            if (highPass is not null && CloudProtocol.Flag(await QueryAsync(stream, GetHighPass, cancellation)) is null)
+                throw new IOException(T("QuadCast 2 nie potwierdził odczytu filtra.", "The QuadCast 2 did not confirm the filter readout."));
             if (pattern is { } selected)
                 await SendAsync(stream, SetPattern, (byte)selected, cancellation);
             if (muted is { } value)
                 await SendAsync(stream, SetMute, value ? (byte)1 : (byte)0, cancellation);
+            if (highPass is { } enabled)
+                await SendAsync(stream, SetHighPass, enabled ? (byte)1 : (byte)0, cancellation);
 
             await Task.Delay(55, cancellation);
             var state = await ReadAsync(stream, cancellation);
-            if ((pattern is not null && state.Pattern != pattern) || (muted is not null && state.Muted != muted))
+            if ((pattern is not null && state.Pattern != pattern) || (muted is not null && state.Muted != muted) ||
+                (highPass is not null && state.HighPass != highPass))
                 throw new IOException(T("QuadCast 2 nie potwierdził ustawień. Odczytaj stan ponownie.", "QuadCast 2 did not confirm the settings. Refresh device status."));
             return state;
         }
@@ -100,7 +109,11 @@ internal static class QuadCastController
         byte? pattern = await QueryAsync(stream, GetPattern, cancellation);
         byte? muted = await QueryAsync(stream, GetMute, cancellation);
         byte? gain = await QueryAsync(stream, GetGain, cancellation);
-        return new(pattern is <= 3 ? (QuadPolarPattern?)pattern.Value : null, CloudProtocol.Flag(muted), gain is <= 100 ? gain : null);
+        byte? highPass = null;
+        try { highPass = await QueryAsync(stream, GetHighPass, cancellation); }
+        catch (IOException error) when (error.HResult == unchecked((int)0x8007001f)) { }
+        return new(pattern is <= 3 ? (QuadPolarPattern?)pattern.Value : null, CloudProtocol.Flag(muted),
+            gain is <= 100 ? gain : null, CloudProtocol.Flag(highPass));
     }
 
     internal static byte? ReadValue(ReadOnlySpan<byte> report, byte command)

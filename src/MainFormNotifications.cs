@@ -12,6 +12,7 @@ internal sealed partial class MainForm
         { CheckOnClick = true };
 
     private readonly DeviceCheckBox quadMute = Check(T("Wycisz &sprzętowo mikrofon", "Hardware &mute for microphone"));
+    private readonly DeviceCheckBox quadHighPass = Check(T("Filtr &górnoprzepustowy mikrofonu", "Microphone high-pass filte&r"));
     private readonly ComboBox quadPattern = Choices();
     private readonly DeviceEdit<QuadPolarPattern> quadPatternEdit;
     private readonly Button applyQuad = Push(T("Zastosuj ustawienia &QuadCast 2", "Apply &QuadCast 2 settings"));
@@ -61,7 +62,9 @@ internal sealed partial class MainForm
         quad = state;
         quadPatternEdit.Display(state.Pattern, completed);
         quadMute.Display(state.Muted, completed);
+        quadHighPass.Display(state.HighPass, completed);
         applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
+        applyQuadFilter.Enabled = state.HighPass is not null;
         DisplayQuadCastMute(state.Muted);
     }
 
@@ -69,9 +72,10 @@ internal sealed partial class MainForm
     {
         var pattern = only is null or HardwareSignal.QuadCastPattern ? quadPatternEdit.BeginWrite() : null;
         var mute = only is null or HardwareSignal.QuadCastTouchMute ? quadMute.BeginWrite() : null;
-        if (pattern is null && mute is null)
+        var filter = only == HardwareSignal.QuadCastHighPass ? quadHighPass.BeginWrite() : null;
+        if (pattern is null && mute is null && filter is null)
         {
-            if (only is null)
+            if (only is null or HardwareSignal.QuadCastHighPass)
                 ReportDeviceChanges([]);
             return;
         }
@@ -80,7 +84,7 @@ internal sealed partial class MainForm
         writingQuad = true;
         try
         {
-            var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token));
+            var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token, highPass: filter));
             DisplayQuadSettings(state, completed: true);
             UpdateQuadAnnouncements(state, announce: false);
             var changes = new List<HardwareMessage>();
@@ -88,6 +92,8 @@ internal sealed partial class MainForm
                 changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)current));
             if (state.Muted is { } muted && mute is not null)
                 changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, muted ? 1 : 0));
+            if (state.HighPass is { } highPass && filter is not null)
+                changes.Add(HardwareNotifications.Describe(HardwareSignal.QuadCastHighPass, highPass ? 1 : 0));
             ReportDeviceChanges(changes);
         }
         catch (Exception error) when (DeviceError(error))
@@ -128,6 +134,7 @@ internal sealed partial class MainForm
             await RefreshHeadsetStateAsync(announce);
         };
         UpdateQuadAnnouncements(quad, announce: false);
+        UpdateQuadLighting();
 
         _ = Task.Run(() => CloudHeadset.ListenAsync(update => Post(() =>
         {
@@ -182,6 +189,7 @@ internal sealed partial class MainForm
     {
         Stage(new(HardwareSignal.QuadCastPattern, state.Pattern is { } pattern ? (int)pattern : null, announce));
         Stage(new(HardwareSignal.QuadCastTouchMute, Bit(state.Muted), announce));
+        Stage(new(HardwareSignal.QuadCastHighPass, Bit(state.HighPass), announce));
         if (state.Gain is int gain)
             Stage(new(HardwareSignal.QuadCastInput, gain, announce));
     }

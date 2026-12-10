@@ -29,7 +29,12 @@ Testowany QuadCast 2 ma `03F0:07B4` i osobny kontroler `03F0:09AF`. QuadCast 2 S
 | Wzmocnienie i wyciszenie Windows | Poziom wejścia Windows zgadzał się ze sprzętowym odczytem wzmocnienia podczas zmiany z 85 na 83. Zmiany obu odczytów łączą się w jeden komunikat NVDA. |
 | Wyciszenie sprzętowe | Odczyt, zapis i śledzenie zdarzeń HID. Czujnik dotykowy zmienia ten sam stan. |
 | Kierunkowość | Odczyt i zapis czterech wartości oraz śledzenie zdarzeń HID. Podłączony QuadCast 2 potwierdził wszystkie cztery tryby. |
-| Podświetlenie, sprzętowy monitoring i firmware | Osobne funkcje urządzenia poza tym zakresem. |
+| Podświetlenie | Raporty funkcji na `03F0:09AF`, kolekcja `FF90:FF00`. Kontroler przyjął ramki wygaszenia w krótkiej próbie. Wygaszenie wymaga okresowego ponawiania podczas pracy aplikacji. Protokół LED nie zwraca odczytu jasności. |
+| Filtr górnoprzepustowy | Raporty `77 87` i `77 07` na `07B4`. Próba potwierdziła zmianę oraz przywrócenie początkowej wartości. |
+| Odsłuch | WASAPI w trybie współdzielonym przekazuje próbki QuadCast 2 do domyślnego wyjścia Windows. Odczyt miksu `77 8A` z QuadCast 2 S został odrzucony przez ten egzemplarz. |
+| Korektor pasmowy i pogłos | Obsługi sprzętowej dla tego modelu nie potwierdzono w instrukcji ani w opisach protokołu. |
+
+[Sterowanie LED QuadCast 2](https://github.com/ShayanGsh/castlight#how-it-works) · [Komendy OpenHyperX](https://github.com/chase-irql/OpenHyperX/blob/main/src/OpenHyperX.Devices.QuadCast/QuadCastCommandIds.cs) · [WASAPI](https://learn.microsoft.com/en-us/windows/win32/coreaudio/wasapi)
 
 [QuadCast 2 u producenta](https://hyperx.com/products/hyperx-quadcast-2-usb-microphone), [zdarzenie wyciszenia w sterowniku Linuksa](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/heads/master/drivers/hid/hid-hyperx.c), [identyfikatory w zgłoszeniu OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/issues/5149), [mapa poleceń OpenHyperX](https://github.com/chase-irql/OpenHyperX/blob/0ff65425bbe18218fe6024ad048dea4a96d83bc9/quadcast/hyperx_quadcast.md).
 
