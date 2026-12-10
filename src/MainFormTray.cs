@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace HyperProsz;
 
 internal sealed partial class MainForm
@@ -23,6 +25,7 @@ internal sealed partial class MainForm
     private bool trayFocused;
     private int trayFocusRevision;
     private bool exiting;
+    private int? windowShortcutError;
 
     private void CreateTray()
     {
@@ -53,10 +56,41 @@ internal sealed partial class MainForm
         // Opening the form and opening its menu are also available through Windows keyboard shortcuts.
         tray = new TrayIcon(Icon ?? SystemIcons.Application, trayMenu);
         tray.Activated += RevealWindow;
+        tray.WindowShortcutPressed += ToggleWindowFromShortcut;
+        UpdateWindowShortcut();
         var cancellation = closing.Token;
         trayFocusDelay.Tick += async (_, _) => await ReadTrayFocusAsync();
         trayFocus = new(focused => Post(() => SetTrayFocus(focused), cancellation));
     }
+
+    private void UpdateWindowShortcut() =>
+        windowShortcutError = tray?.SetWindowShortcut(settings.ToggleWindowShortcut);
+
+    private string? WindowShortcutProblem => windowShortcutError switch
+    {
+        null => null,
+        TrayIcon.HotkeyAlreadyRegistered => T(
+            "Ctrl+Shift+F11 jest już zarejestrowany w Windows. Skrót hyperprosz jest nieaktywny.",
+            "Ctrl+Shift+F11 is already registered in Windows. The hyperprosz shortcut is inactive."),
+        int code => T($"Nie udało się zmienić rejestracji Ctrl+Shift+F11. Kod Windows: {code}.",
+            $"Could not change the registration of Ctrl+Shift+F11. Windows error: {code}.")
+    };
+
+    private void ToggleWindowFromShortcut()
+    {
+        if (!settings.ToggleWindowShortcut || !IsHandleCreated || !IsWindowEnabled(Handle) ||
+            handingOffUpdate || trayMenu?.Visible == true || Application.OpenForms.OfType<Form>().Any(form => form.Modal))
+            return;
+
+        if (Visible && WindowState != FormWindowState.Minimized)
+            Hide();
+        else
+            RevealWindow();
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(nint window);
 
     internal void StartInTray()
     {

@@ -78,12 +78,14 @@ internal sealed partial class MainForm : Form
                     "Domyślnie zmiany urządzeń działają w locie. Po odznaczeniu tego pola użyj Zastosuj przy ustawieniach urządzenia. " +
                     "Wpisaną liczbę zatwierdzisz klawiszem Enter lub przejściem do innego pola.\n\n" +
                     "Alt+F4 chowa okno do zasobnika. Windows+B przenosi do zasobnika, a Shift+F10 otwiera menu wybranej ikony. " +
+                    "Opcjonalny Ctrl+Shift+F11 pokazuje i chowa okno. Włączysz go w Ustawieniach. " +
                     "Cloud III S Wireless sterujesz przez odbiornik USB 2,4 GHz.",
                   "Use Tab and Shift+Tab to move between fields, arrow keys on the tab list, and Ctrl+Tab to switch tabs. " +
                     "F5 refreshes devices. F6 focuses the status message and F7 recalls the last device change. " +
                     "Device changes apply automatically by default. Clear the checkbox to use Apply in the device settings. " +
                     "Press Enter or leave a numeric field to confirm a typed value.\n\n" +
                     "Alt+F4 hides the window. Windows+B moves focus to the notification area. Shift+F10 opens the selected icon's menu. " +
+                    "Enable the optional Ctrl+Shift+F11 shortcut in Settings to show and hide the window. " +
                     "Control the Cloud III S Wireless through its 2.4 GHz USB receiver."),
                 T("Obsługa hyperprosz", "Using hyperprosz"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return Task.CompletedTask;

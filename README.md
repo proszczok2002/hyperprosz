@@ -37,6 +37,8 @@ Pierwsze tworzenie INI importuje wybory ze starszego pliku `%LOCALAPPDATA%\hyper
 
 Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shift+F10** lub klawisza menu. Gdy ikona jest schowana, otwórz listę ukrytych ikon. Enter na ikonie otwiera główne okno. Z menu wybierz **Odczytaj stan sprzętu i NVDA**, aby usłyszeć bieżący stan. Z tego menu otworzysz też ustawienia, sprawdzisz aktualizacje lub całkowicie zakończysz program.
 
+W **Ustawienia… → Ogólne** możesz zaznaczyć **Ctrl+Shift+F11 pokazuje i chowa okno**. Po zapisaniu skrót działa także z innych aplikacji i po starcie hyperprosz w zasobniku. Domyślnie jest wyłączony. Jeśli Windows zgłosi, że skrót jest zajęty, hyperprosz pokazuje komunikat. Użytkownicy JAWS mogą zostawić pole odznaczone, ponieważ JAWS używa tej kombinacji do odczytu zawartości zasobnika.
+
 ## Aktualizacje
 
 **Ustawienia… → Ogólne → Aktualizacje** mają przełącznik **Sprawdzaj aktualizacje automatycznie** i pole **Częstotliwość sprawdzania w tle**. Domyślny odstęp to **5 min**. Sprawdzanie działa także w zasobniku. Dawne odstępy jednodniowe, tygodniowe i 30-dniowe są przeliczane na minuty. **Sprawdź aktualizacje teraz** jest dostępne również w menu pomocy i zasobnika.

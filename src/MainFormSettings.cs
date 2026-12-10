@@ -30,7 +30,8 @@ internal sealed partial class MainForm
         {
             string executable = Environment.ProcessPath!;
             var current = settings with { StartWithWindows = WindowsStartup.IsEnabled(executable) };
-            using var dialog = new SettingsDialog(current, notifications, updates is null ? null : CheckFromSettingsAsync);
+            using var dialog = new SettingsDialog(current, notifications, updates is null ? null : CheckFromSettingsAsync,
+                WindowShortcutProblem);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 var accepted = dialog.AcceptedUpdate;
@@ -77,10 +78,13 @@ internal sealed partial class MainForm
 
         bool reload = settings.Language != selection.Language || settings.Theme != selection.Theme;
         settings = selection;
+        UpdateWindowShortcut();
         automaticSpeech.Checked = announcementPreferences.Enabled;
         ScheduleAutomaticUpdateCheck();
         if (reload && !deferReload)
             QueueInterfaceReload();
+        else if (executable is not null && WindowShortcutProblem is { } problem)
+            Report(problem, error: true);
         else
             Report(T("Zapisano ustawienia.", "Settings saved."));
         return reload;

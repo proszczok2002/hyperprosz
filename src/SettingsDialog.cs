@@ -7,6 +7,7 @@ internal sealed class SettingsDialog : Form
     private readonly ComboBox language;
     private readonly ComboBox theme;
     private readonly CheckBox startup;
+    private readonly CheckBox windowShortcut;
     private readonly CheckBox automatic;
     private readonly CheckBox automaticUpdates;
     private readonly ComboBox updateInterval;
@@ -15,7 +16,7 @@ internal sealed class SettingsDialog : Form
     internal ReleaseUpdate? AcceptedUpdate { get; private set; }
 
     public SettingsDialog(AppSettings settings, bool notifications = false,
-        Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null)
+        Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null, string? windowShortcutProblem = null)
     {
         initial = settings;
         Text = T("Ustawienia hyperprosz", "hyperprosz settings");
@@ -37,6 +38,16 @@ internal sealed class SettingsDialog : Form
         startup = AddCheck(fields, T("Uruchamiaj z &Windows", "Start with &Windows"), settings.StartWithWindows);
         startup.AccessibleDescription = T("Uruchamia aplikację w zasobniku przy logowaniu do Windows.",
             "Starts the app in the notification area when you sign in to Windows.");
+        windowShortcut = AddCheck(fields, T("Ctrl+Shift+F11 pokazuje i chowa &okno", "Ctrl+Shift+F11 shows and &hides the window"),
+            settings.ToggleWindowShortcut);
+        string shortcutDescription = T("Skrót działa w całym Windows. JAWS używa tej samej kombinacji.",
+            "This shortcut works across Windows. JAWS uses the same keys.");
+        windowShortcut.AccessibleDescription = windowShortcutProblem is null
+            ? shortcutDescription : $"{shortcutDescription} {windowShortcutProblem}";
+        if (windowShortcutProblem is not null)
+        {
+            fields.Controls.Add(new Label { Text = windowShortcutProblem, AutoSize = true, MaximumSize = new Size(420, 0) });
+        }
         automatic = AddCheck(fields, T("Czytaj zmiany &sprzętu przez NVDA", "Read &device changes through NVDA"), settings.Announcements.Enabled);
         var updateFields = new FlowLayoutPanel
         {
@@ -148,6 +159,7 @@ internal sealed class SettingsDialog : Form
         Language = (UiLanguage)language.SelectedIndex,
         Theme = (AppTheme)theme.SelectedIndex,
         StartWithWindows = startup.Checked,
+        ToggleWindowShortcut = windowShortcut.Checked,
         AutomaticUpdates = automaticUpdates.Checked,
         UpdateIntervalMinutes = updateIntervals[updateInterval.SelectedIndex],
         Announcements = new(automatic.Checked, boxes.Where(item => !item.Value.Checked).Select(item => item.Key))

@@ -104,6 +104,22 @@ internal static class PostUpdateAudit
             {
                 try
                 {
+                    var startup = Descendants(settings).OfType<CheckBox>().Single(
+                        control => control.AccessibleName == T("Uruchamiaj z Windows", "Start with Windows"));
+                    var shortcut = Descendants(settings).OfType<CheckBox>().Single(
+                        control => control.AccessibleName?.StartsWith("Ctrl+Shift+F11", StringComparison.Ordinal) == true);
+                    startup.Focus();
+                    await Task.Delay(350);
+                    var tab = Message.Create(startup.Handle, 0x0100, (nint)Keys.Tab, 1);
+                    Require(startup.PreProcessMessage(ref tab) && shortcut.Focused && !shortcut.Checked,
+                        "Tab should go from Windows startup to the unchecked shortcut.");
+                    Log($"Fokus i stan: {shortcut.AccessibleName}, odznaczony.");
+                    await Task.Delay(700);
+                    shortcut.AccessibilityObject.DoDefaultAction();
+                    Require(shortcut.Checked && settings.Selection.ToggleWindowShortcut,
+                        "The accessible checkbox action must select the shortcut.");
+                    Log("Akcja dostępności zaznaczyła skrót.");
+                    await Task.Delay(700);
                     var save = (Button)settings.AcceptButton!;
                     var cancel = (Button)settings.CancelButton!;
                     save.Focus();

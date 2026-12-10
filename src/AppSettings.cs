@@ -14,6 +14,7 @@ internal sealed record AppSettings
     public UiLanguage Language { get; init; } = UiLanguage.Polish;
     public AppTheme Theme { get; init; } = AppTheme.Dark;
     public bool StartWithWindows { get; init; }
+    public bool ToggleWindowShortcut { get; init; }
     public bool ApplyDeviceChangesImmediately { get; init; } = true;
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
@@ -79,6 +80,7 @@ internal sealed record AppSettings
                 _ => AppTheme.Dark
             },
             StartWithWindows = Flag("Interface.StartWithWindows", false),
+            ToggleWindowShortcut = Flag("Interface.ToggleWindowShortcut", false),
             ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
             AutomaticUpdates = Flag("Updates.Automatic", true),
             UpdateIntervalMinutes = ReadUpdateInterval(Value("Updates.IntervalMinutes"), Value("Updates.IntervalDays")),
@@ -117,6 +119,7 @@ internal sealed record AppSettings
             $"Language={language}",
             $"Theme={Theme.ToString().ToLowerInvariant()}",
             $"StartWithWindows={Flag(StartWithWindows)}",
+            $"ToggleWindowShortcut={Flag(ToggleWindowShortcut)}",
             "",
             "[Devices]",
             $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",

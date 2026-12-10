@@ -7,8 +7,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>HyperProsz</RootNamespace>
     <AssemblyName>hyperprosz</AssemblyName>
-    <Version>1.0.4</Version>
-    <InformationalVersion>1.04</InformationalVersion>
+    <Version>1.0.5</Version>
+    <InformationalVersion>1.05</InformationalVersion>
     <ApplicationIcon>hyperprosz.ico</ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

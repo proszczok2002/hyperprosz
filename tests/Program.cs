@@ -24,6 +24,11 @@ internal static class Program
                 PostUpdateAudit.Run(language == "en" ? UiLanguage.English : UiLanguage.Polish, evidence);
                 return 0;
             }
+            if (args is ["--window-shortcut", string fixture])
+            {
+                WindowShortcutAudit.Run(fixture);
+                return 0;
+            }
             if (args is ["--update-timer"])
             {
                 UpdateAudit.RunBackgroundTimer();
@@ -191,6 +196,8 @@ internal static class Program
             var defaults = AppSettings.LoadOrCreate(path);
             Check(File.Exists(path) && defaults.Language == UiLanguage.Polish && defaults.Theme == AppTheme.Dark &&
                   !defaults.StartWithWindows && defaults.ApplyDeviceChangesImmediately, "Pierwsze uruchomienie tworzy przenośny config.ini");
+            Check(!defaults.ToggleWindowShortcut && File.ReadAllText(path).Contains("ToggleWindowShortcut=false", StringComparison.Ordinal),
+                "Nowy przenośny INI domyślnie wyłącza Ctrl+Shift+F11");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
                   !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
             var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
@@ -198,7 +205,7 @@ internal static class Program
             {
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
-                ApplyDeviceChangesImmediately = false,
+                ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true,
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
@@ -208,6 +215,7 @@ internal static class Program
             Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
+            Check(saved.ToggleWindowShortcut, "Włączenie skrótu zachowane w przenośnym INI");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
             File.Delete(path);
@@ -219,6 +227,7 @@ internal static class Program
                   "Migracja dawnych wyborów, wyłączenie głośności i zachowany plik źródłowy");
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
+            Check(!partial.ToggleWindowShortcut, "Starszy INI pozostawia nowy skrót wyłączony");
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled && partial.ApplyDeviceChangesImmediately &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
                   !partial.Announcements.Includes(HardwareSignal.HeadsetMicrophone) && !partial.Announcements.Includes(HardwareSignal.HeadsetInput),
@@ -533,9 +542,9 @@ internal static class Program
             offer.Buttons.Count == 2 && offer.Buttons[0] == yes && yes.Text == T("&Tak", "&Yes") &&
             offer.Buttons[1] == offer.DefaultButton && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
             $"Dialog z wersją, opisem zmian i dostępnym wyborem Tak/Nie, {lang}");
-        Check(general.Length == 4 && general.All(HasAccessibleName) &&
-            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5]),
-            $"Nazwy i kolejność Tab języka, motywu, autostartu i mowy, {lang}");
+        Check(general.Length == 5 && general.All(HasAccessibleName) &&
+            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6]),
+            $"Nazwy i kolejność Tab języka, motywu, autostartu, skrótu i mowy, {lang}");
         var choices = general.OfType<ComboBox>().ToArray();
         Check(choices[0].Items.Cast<string>().SequenceEqual(["Polski", "English", T("Język Windows", "Windows language")]) &&
             choices[1].Items.Cast<string>().SequenceEqual([T("Ciemny", "Dark"), T("Jasny", "Light"), T("Systemowy", "System")]),
@@ -544,6 +553,13 @@ internal static class Program
         choices[1].SelectedIndex = (int)AppTheme.System;
         var generalChecks = general.OfType<CheckBox>().ToArray();
         generalChecks[0].Checked = true;
+        var shortcut = generalChecks[1];
+        Check(!shortcut.Checked && shortcut.TabStop && shortcut.AccessibilityObject.Role == AccessibleRole.CheckButton &&
+            shortcut.AccessibilityObject.Name == T("Ctrl+Shift+F11 pokazuje i chowa okno", "Ctrl+Shift+F11 shows and hides the window") &&
+            shortcut.AccessibilityObject.Description?.Contains("JAWS", StringComparison.Ordinal) == true,
+            $"Pole skrótu ma nazwę, rolę, fokus i opis kolizji z JAWS, {lang}");
+        shortcut.Checked = true;
+        Check(settings.Selection.ToggleWindowShortcut, $"Pole skrótu zapisuje wybrany stan, {lang}");
         var options = pages.Skip(1).SelectMany(Descendants).OfType<CheckBox>().ToArray();
         Check(options.Length == Enum.GetValues<HardwareSignal>().Length && options.All(HasAccessibleName),
             $"{options.Length} osobno nazwanych pól komunikatów, {lang}");
@@ -569,8 +585,9 @@ internal static class Program
             $"Zapis przed anulowaniem w układzie, drzewie dostępności i kolejności Tab, {lang}");
 
         string releaseNotes = ProductInfo.InstalledReleaseNotes();
-        Check(releaseNotes.Contains(T("stałą nazwę", "stable name")) && releaseNotes.Contains(T("Skopiować", "copy"),
-            StringComparison.OrdinalIgnoreCase), $"Opis zainstalowanego wydania jest w EXE po {lang}");
+        Check(releaseNotes.Contains("Ctrl+Shift+F11", StringComparison.Ordinal) &&
+            releaseNotes.Contains(T("domyślnie wyłączony", "off by default"), StringComparison.Ordinal),
+            $"Opis zainstalowanego wydania jest w EXE po {lang}");
         using var whatsNew = new UpdateCompletedDialog(AppTheme.Dark, releaseNotes);
         var text = Descendants(whatsNew).OfType<TextBox>().Single();
         Check(whatsNew.AccessibilityObject.Name == whatsNew.Text && whatsNew.Text.Contains(ProductInfo.VersionText) &&

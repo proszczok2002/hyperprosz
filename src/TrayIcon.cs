@@ -6,6 +6,10 @@ namespace HyperProsz;
 internal sealed class TrayIcon : NativeWindow, IDisposable
 {
     private const int CallbackMessage = 0x8000 + 17;
+    private const int HotkeyMessage = 0x0312;
+    private const int WindowShortcutId = 1;
+    private const uint ShiftControlNoRepeat = 0x0004 | 0x0002 | 0x4000;
+    internal const int HotkeyAlreadyRegistered = 1409;
     private const int Add = 0;
     private const int Delete = 2;
     private const int SetFocus = 3;
@@ -18,6 +22,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private readonly ContextMenuStrip menu;
     private readonly System.Windows.Forms.Timer registrationTimer = new() { Interval = 1500 };
     private bool modernCallbacks;
+    private bool windowShortcutRegistered;
 
     internal TrayIcon(Icon icon, ContextMenuStrip menu)
     {
@@ -30,9 +35,25 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     }
 
     internal event Action? Activated;
+    internal event Action? WindowShortcutPressed;
     internal bool IsRegistered { get; private set; }
 
     internal string Tooltip => ProductInfo.Caption;
+
+    internal int? SetWindowShortcut(bool enabled)
+    {
+        if (windowShortcutRegistered == enabled)
+            return null;
+
+        bool changed = enabled
+            ? RegisterHotKey(Handle, WindowShortcutId, ShiftControlNoRepeat, (uint)Keys.F11)
+            : UnregisterHotKey(Handle, WindowShortcutId);
+        if (!changed)
+            return Marshal.GetLastPInvokeError();
+
+        windowShortcutRegistered = enabled;
+        return null;
+    }
 
     private void RegisterIcon()
     {
@@ -45,6 +66,11 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message message)
     {
+        if (message.Msg == HotkeyMessage && message.WParam == WindowShortcutId && windowShortcutRegistered)
+        {
+            WindowShortcutPressed?.Invoke();
+            return;
+        }
         if (message.Msg == TaskbarCreated)
             RegisterIcon();
         else if (message.Msg == CallbackMessage &&
@@ -88,6 +114,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     {
         if (Handle == 0)
             return;
+        _ = SetWindowShortcut(false);
         menu.Closed -= MenuClosed;
         registrationTimer.Dispose();
         if (IsRegistered)
@@ -111,6 +138,14 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         Info = "",
         Title = ""
     };
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(nint window, int id);
 
     [DllImport("shell32.dll", EntryPoint = "Shell_NotifyIconW", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
