@@ -45,6 +45,10 @@ Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the 
 
 In **Settings… → General**, turn on **Ctrl+Shift+F11 shows and hides the window**. After you save, the shortcut works from other apps and when hyperprosz starts in the notification area. It is off by default. If Windows reports that the keys are already registered, hyperprosz shows a message. JAWS users can leave the option off because JAWS uses these keys to read notification area contents.
 
+In **Settings… → General**, select **Ctrl+Shift+F10 toggles QuadCast 2 mute** to enable the shortcut. It is off by default. It works from the notification area and sends the mute command to the microphone over USB. After the device confirms the change, NVDA says “QuadCast 2 muted on the device” or “QuadCast 2 unmuted on the device”. The app reports an error if the microphone is unavailable. Announcements for the touch mute control have their own setting.
+
+Tabs follow device availability and return in the original order when devices reconnect. App settings, refresh and status remain available when no supported device is detected.
+
 ## Updates
 
 **Settings… → General → Updates** contains **Check for updates automatically** and **Background check interval**. The default is **5 min**, and checks continue in the notification area. Existing daily, weekly and 30-day preferences are converted to minutes. **Check for updates now** is also available from Help and the tray menu.

@@ -14,6 +14,8 @@ internal sealed partial class MainForm : Form
 
     private readonly CancellationTokenSource closing = new();
     private readonly NativeTabs tabs = new() { Dock = DockStyle.Fill, TabIndex = 2 };
+    private readonly TabPage[] devicePages;
+    private TabPage? tabToRestore;
     private readonly TabPage quadPage = new(T("Ustawienia mikrofonu", "Microphone settings"));
     private readonly TextBox headsetStatus = Readout(T("Stan słuchawek", "Headset status"), 62);
     private readonly TextBox physicalMute = Readout(T("Wyciszenie sprzętowe QuadCast 2", "QuadCast 2 hardware mute"), 42);
@@ -79,6 +81,7 @@ internal sealed partial class MainForm : Form
                     "Wpisaną liczbę zatwierdzisz klawiszem Enter lub przejściem do innego pola.\n\n" +
                     "Alt+F4 chowa okno do zasobnika. Windows+B przenosi do zasobnika, a Shift+F10 otwiera menu wybranej ikony. " +
                     "Opcjonalny Ctrl+Shift+F11 pokazuje i chowa okno. Włączysz go w Ustawieniach. " +
+                    "Opcjonalny Ctrl+Shift+F10 przełącza sprzętowe wyciszenie QuadCast 2. " +
                     "Cloud III S Wireless sterujesz przez odbiornik USB 2,4 GHz.",
                   "Use Tab and Shift+Tab to move between fields, arrow keys on the tab list, and Ctrl+Tab to switch tabs. " +
                     "F5 refreshes devices. F6 focuses the status message and F7 recalls the last device change. " +
@@ -86,6 +89,7 @@ internal sealed partial class MainForm : Form
                     "Press Enter or leave a numeric field to confirm a typed value.\n\n" +
                     "Alt+F4 hides the window. Windows+B moves focus to the notification area. Shift+F10 opens the selected icon's menu. " +
                     "Enable the optional Ctrl+Shift+F11 shortcut in Settings to show and hide the window. " +
+                    "The optional Ctrl+Shift+F10 shortcut toggles QuadCast 2 hardware mute. " +
                     "Control the Cloud III S Wireless through its 2.4 GHz USB receiver."),
                 T("Obsługa hyperprosz", "Using hyperprosz"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return Task.CompletedTask;
@@ -115,7 +119,8 @@ internal sealed partial class MainForm : Form
         var headsetPage = new TabPage(T("Ustawienia słuchawek", "Headset settings"));
         var eqPage = new TabPage(T("Korektor słuchawek", "Headset equalizer"));
         var quadSoundPage = new TabPage(T("Ustawienia dźwięku mikrofonu", "Microphone sound settings"));
-        tabs.TabPages.AddRange([headsetPage, eqPage, quadPage, quadSoundPage]);
+        devicePages = [headsetPage, eqPage, quadPage, quadSoundPage];
+        tabs.TabPages.AddRange(devicePages);
 
         var headsetGrid = Page(headsetPage);
         Add(headsetGrid, headsetStatus);
@@ -158,18 +163,17 @@ internal sealed partial class MainForm : Form
         BuildQuadPanel(quadGrid, quadSound);
         quadAudio = new AudioControls(this, quadSound, T("Wejście QuadCast 2 w Windows", "QuadCast 2 input in Windows"), "QuadCast 2", hasPlayback: false);
 
-        DisplayCloud(new());
         result.Text = T("F5 odświeża stan. F6 przenosi do komunikatu.", "F5 refreshes devices. F6 focuses the status message.");
-        tabs.SelectTab(0);
-
         Shown += async (_, _) =>
         {
-            tabs.Focus();
+            FocusDevicePage();
             await StartSessionAsync();
         };
         if (settingsPath is not null)
             CreateTray();
         AppAppearance.Apply(this, this.settings.Theme, trayMenu);
+        DisplayCloud(new());
+        DisplayQuadSettings(new());
     }
 
     private async Task StartSessionAsync()
@@ -206,6 +210,9 @@ internal sealed partial class MainForm : Form
             trayMenu?.Dispose();
             _ = Task.Run(speaker.Dispose);
             closing.Dispose();
+            foreach (var page in devicePages)
+                if (page.Parent is null)
+                    page.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -302,8 +309,11 @@ internal sealed partial class MainForm : Form
         quadAudio.Display(await TryReadAsync(() => Task.FromResult(WindowsAudio.Read(WindowsAudio.QuadCastName)),
             errors, new AudioPair(null, null)));
         DisplayQuadSettings(await TryReadAsync(() => QuadCastController.ReadAsync(closing.Token), errors, new QuadSettings()));
-        Report(errors.Count == 0 ? T("Odczyt zakończony. Stan znajdziesz na zakładkach.", "Refresh complete. Device status is available on each tab.") : string.Join(" ", errors),
-            errors.Count > 0);
+        UpdateDeviceTabs();
+        tabToRestore = null;
+        string message = tabs.TabPages.Count == 0 ? NoDevicesMessage :
+            T("Odczyt zakończony. Stan znajdziesz na zakładkach.", "Refresh complete. Device status is available on each tab.");
+        Report(errors.Count == 0 ? message : string.Join(" ", errors), errors.Count > 0);
     });
 
     private static async Task<T> TryReadAsync<T>(Func<Task<T>> read, List<string> errors, T empty)
@@ -349,6 +359,7 @@ internal sealed partial class MainForm : Form
         applyHeadset.Enabled = state.Linked == true;
         applyEq.Enabled = state.Linked == true;
         flattenEq.Enabled = state.Linked == true;
+        UpdateDeviceTabs();
     }
 
     private void DisplayTimer(int? shownTimer)
@@ -692,6 +703,8 @@ internal sealed partial class MainForm : Form
             capture.Display(state.Capture);
             UpdateAvailability();
         }
+
+        public bool HasEndpoint => capture.State is not null || playback?.State is not null;
 
         public void UpdateLive(AudioFlow flow, EndpointState? state)
         {

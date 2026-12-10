@@ -55,7 +55,7 @@ internal static class Program
 
         var updates = UpdateService.ForCurrentExecutable();
         bool checkAtStartup = !updateRestart;
-        int selectedTab = 0;
+        int selectedTab = -1;
         Rectangle? windowBounds = null;
         FormWindowState windowState = FormWindowState.Normal;
         do

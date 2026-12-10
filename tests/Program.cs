@@ -29,6 +29,11 @@ internal static class Program
                 WindowShortcutAudit.Run(fixture);
                 return 0;
             }
+            if (args is ["--microphone-shortcut", string microphoneFixture])
+            {
+                WindowShortcutAudit.RunMicrophoneHardware(microphoneFixture);
+                return 0;
+            }
             if (args is ["--update-timer"])
             {
                 UpdateAudit.RunBackgroundTimer();
@@ -150,7 +155,7 @@ internal static class Program
         notes.Accept(new(HardwareSignal.QuadCastInput, 83), 200);
         notes.Accept(new(HardwareSignal.QuadCastInput, 83), 230);
         notes.Accept(new(HardwareSignal.QuadCastTouchMute, 1), 240);
-        Check(notes.TakeReady(240).Select(message => message.Text).SequenceEqual(["Mikrofon wyciszony sprzętowo."]),
+        Check(notes.TakeReady(240).Select(message => message.Text).SequenceEqual(["QuadCast 2 wyciszony sprzętowo."]),
             "Natychmiastowe wyciszenie nie czeka na poziom");
         Check(notes.TakeReady(519).Length == 0 && notes.TakeReady(520).Select(message => message.Text)
             .SequenceEqual(["Poziom mikrofonu 83 procent."]), "Jedna końcowa wartość po szybkiej zmianie");
@@ -162,13 +167,13 @@ internal static class Program
         notes.Accept(new(HardwareSignal.QuadCastInput, 81, false), 830);
         Check(!notes.HasPending, "Własny zapis Windows nie dubluje komunikatu");
         Check(HardwareNotifications.Describe(HardwareSignal.HeadsetMicrophone, 1).Text == "Mikrofon wyciszony sprzętowo." &&
-            HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 0).Text == "Mikrofon odciszony sprzętowo." &&
+            HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 0).Text == "QuadCast 2 odciszony sprzętowo." &&
             HardwareNotifications.Describe(HardwareSignal.HeadsetInputMute, 1).Text == "Mikrofon wyciszony w Windows.",
-            "Krótka polska mowa bez modelu rozróżnia sprzęt i Windows");
+            "Polska mowa rozróżnia QuadCast 2, słuchawki i wyciszenie Windows");
         SetLanguage(UiLanguage.English);
         try
         {
-            Check(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 1).Text == "Microphone muted on the device." &&
+            Check(HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, 1).Text == "QuadCast 2 muted on the device." &&
                 HardwareNotifications.Describe(HardwareSignal.HeadsetInput, 90).Text == "Microphone level 90 percent." &&
                 HardwareNotifications.Describe(HardwareSignal.HeadsetVolume, 34).Text == "Volume 34 percent.",
                 "Krótka angielska mowa o wyciszeniu i poziomach");
@@ -209,6 +214,8 @@ internal static class Program
             Check(!defaults.QuadCastLightsOff, "QuadCast 2 pozostawia fabryczne podświetlenie przy pierwszym uruchomieniu");
             Check(!defaults.ToggleWindowShortcut && File.ReadAllText(path).Contains("ToggleWindowShortcut=false", StringComparison.Ordinal),
                 "Nowy przenośny INI domyślnie wyłącza Ctrl+Shift+F11");
+            Check(!defaults.ToggleMicrophoneShortcut && File.ReadAllText(path).Contains("ToggleMicrophoneShortcut=false", StringComparison.Ordinal),
+                "Nowy skrót QuadCast 2 jest domyślnie wyłączony");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
                   !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
             var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
@@ -216,7 +223,7 @@ internal static class Program
             {
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
-                ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true, QuadCastLightsOff = true,
+                ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true, ToggleMicrophoneShortcut = true, QuadCastLightsOff = true,
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
@@ -226,7 +233,7 @@ internal static class Program
             Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
-            Check(saved.ToggleWindowShortcut, "Włączenie skrótu zachowane w przenośnym INI");
+            Check(saved.ToggleWindowShortcut && saved.ToggleMicrophoneShortcut, "Oba skróty zapisane niezależnie w przenośnym INI");
             Check(saved.QuadCastLightsOff, "Wygaszanie zachowane w przenośnym INI");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
@@ -239,7 +246,7 @@ internal static class Program
                   "Migracja dawnych wyborów, wyłączenie głośności i zachowany plik źródłowy");
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
-            Check(!partial.ToggleWindowShortcut, "Starszy INI pozostawia nowy skrót wyłączony");
+            Check(!partial.ToggleWindowShortcut && !partial.ToggleMicrophoneShortcut, "Starszy INI pozostawia oba skróty wyłączone");
             Check(!partial.QuadCastLightsOff, "Starszy INI pozostawia fabryczne podświetlenie");
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled && partial.ApplyDeviceChangesImmediately &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
@@ -410,8 +417,32 @@ internal static class Program
             form.TrayStatus().StartsWith(ProductInfo.Caption, StringComparison.Ordinal) &&
             form.Icon?.Handle == ProductInfo.ApplicationIcon.Handle,
             $"Wersja w nazwie okna i mowie zasobnika oraz wspólna ikona, {lang}");
+        var tabs = Descendants(form).OfType<TabControl>().Single();
+        Check(tabs.TabPages.Count == 0, $"Brak kart przy braku urządzeń, {lang}");
+        var linkedHeadset = new CloudState(0x06be, true, 83, 1, true, false, true, 1800);
+        var connectedMic = new QuadSettings(QuadPolarPattern.Stereo, true, 85) { Present = true };
+        form.DisplayCloud(linkedHeadset);
+        Check(tabs.TabPages.Count == 2 && tabs.TabPages[1].Text == T("Korektor słuchawek", "Headset equalizer"),
+            $"Dwie karty słuchawek, {lang}");
+        tabs.SelectedIndex = 1;
+        var equalizer = tabs.SelectedTab;
+        form.DisplayQuadSettings(connectedMic);
+        Check(tabs.TabPages.Count == 4 && tabs.SelectedTab == equalizer,
+            $"Dołączenie mikrofonu zachowuje kartę i kolejność, {lang}");
+        form.DisplayCloud(new(0x06be, false));
+        Check(tabs.TabPages.Count == 2 && tabs.TabPages[0].Text == T("Ustawienia mikrofonu", "Microphone settings"),
+            $"Po rozłączeniu słuchawek zostają tylko karty mikrofonu, {lang}");
+        var soundPage = tabs.SelectedTab = tabs.TabPages[1];
+        form.DisplayCloud(linkedHeadset);
+        Check(tabs.TabPages.Count == 4 && tabs.SelectedTab == soundPage,
+            $"Ponownie wykryte słuchawki wracają bez zmiany strony mikrofonu, {lang}");
+        form.DisplayQuadSettings(new());
+        Check(tabs.TabPages.Count == 2, $"Po odłączeniu QuadCast zostają tylko słuchawki, {lang}");
+        form.DisplayCloud(new());
+        Check(tabs.TabPages.Count == 0, $"Usunięcie ostatniego urządzenia chowa wszystkie karty, {lang}");
+        form.DisplayCloud(linkedHeadset);
+        form.DisplayQuadSettings(connectedMic);
         var complete = Descendants(form).ToArray();
-        var tabs = complete.OfType<TabControl>().Single();
         Check(NativeTabAudit.HasNativeHeaders(tabs, [T("Ustawienia słuchawek", "Headset settings"),
             T("Korektor słuchawek", "Headset equalizer"), T("Ustawienia mikrofonu", "Microphone settings"),
             T("Ustawienia dźwięku mikrofonu", "Microphone sound settings")]),
@@ -456,6 +487,7 @@ internal static class Program
         var apply = complete.OfType<Button>().Single(button => button.AccessibleName == T("Zastosuj ustawienia słuchawek", "Apply headset settings"));
         var battery = complete.OfType<TextBox>().Single(box => box.AccessibleName == T("Stan słuchawek", "Headset status"));
         var time = complete.OfType<ComboBox>().Single(box => box.AccessibleName == T("Wyłącz po bezczynności", "Power off when idle"));
+        form.DisplayCloud(new());
         Check(!apply.Enabled && battery.Text.Contains(T("Podłącz odbiornik", "Connect the Cloud")), "Tryb bez odbiornika");
         Check(form.TrayStatus().Contains(T("Brak bieżącego odczytu połączenia.", "Connection status unavailable.")) &&
             !form.TrayStatus().Contains(T("Rozłączone.", "Disconnected.")),
@@ -465,7 +497,7 @@ internal static class Program
         Check(form.TrayStatus().Contains(T("Rozłączone.", "Disconnected.")),
             $"Potwierdzone rozłączenie otrzymuje własny stan, {lang}");
         form.DisplayCloud(new(0x06be, true, 83, 1, true, false, true, 1800));
-        form.DisplayQuadSettings(new(QuadPolarPattern.Stereo, true, 85));
+        form.DisplayQuadSettings(connectedMic);
         Check(form.TrayStatus().Contains(T("Połączone. Bateria 83 procent.", "Connected. Battery 83 percent.")) &&
               form.TrayFocusStatus() == T("Słuchawki połączone. Bateria 83 procent. QuadCast 2. Stereo.",
                 "Headset connected. Battery 83 percent. QuadCast 2. Stereo."),
@@ -558,8 +590,8 @@ internal static class Program
             offer.Buttons.Count == 2 && offer.Buttons[0] == yes && yes.Text == T("&Tak", "&Yes") &&
             offer.Buttons[1] == offer.DefaultButton && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
             $"Dialog z wersją, opisem zmian i dostępnym wyborem Tak/Nie, {lang}");
-        Check(general.Length == 5 && general.All(HasAccessibleName) &&
-            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6]),
+        Check(general.Length == 6 && general.All(HasAccessibleName) &&
+            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6, 7]),
             $"Nazwy i kolejność Tab języka, motywu, autostartu, skrótu i mowy, {lang}");
         var choices = general.OfType<ComboBox>().ToArray();
         Check(choices[0].Items.Cast<string>().SequenceEqual(["Polski", "English", T("Język Windows", "Windows language")]) &&
@@ -575,7 +607,18 @@ internal static class Program
             shortcut.AccessibilityObject.Description?.Contains("JAWS", StringComparison.Ordinal) == true,
             $"Pole skrótu ma nazwę, rolę, fokus i opis kolizji z JAWS, {lang}");
         shortcut.Checked = true;
-        Check(settings.Selection.ToggleWindowShortcut, $"Pole skrótu zapisuje wybrany stan, {lang}");
+        Check(settings.Selection.ToggleWindowShortcut && !settings.Selection.ToggleMicrophoneShortcut,
+            $"Skrót okna nie włącza drugiego skrótu, {lang}");
+        var micShortcut = generalChecks[2];
+        Check(micShortcut.AccessibilityObject.Name == T("Ctrl+Shift+F10 przełącza wyciszenie QuadCast 2",
+            "Ctrl+Shift+F10 toggles QuadCast 2 mute") && micShortcut.AccessibilityObject.Role == AccessibleRole.CheckButton,
+            $"Dostępna opcja sprzętowego wyciszania QuadCast 2, {lang}");
+        micShortcut.Checked = true;
+        Check(settings.Selection.ToggleMicrophoneShortcut, $"Zapis skrótu mikrofonu, {lang}");
+        using var offline = new SettingsDialog(settings.Selection, headsetAvailable: false, microphoneAvailable: false);
+        Check(Descendants(offline).OfType<TabControl>().Single().TabPages.Count == 1 &&
+            offline.Selection.Announcements.Includes(HardwareSignal.HeadsetVolume) == settings.Selection.Announcements.Includes(HardwareSignal.HeadsetVolume),
+            $"Ogólne ustawienia są dostępne, a ukrycie kart zachowuje ustawienia powiadomień, {lang}");
         var options = pages.Skip(1).SelectMany(Descendants).OfType<CheckBox>().ToArray();
         Check(options.Length == Enum.GetValues<HardwareSignal>().Length && options.All(HasAccessibleName),
             $"{options.Length} osobno nazwanych pól komunikatów, {lang}");
@@ -601,8 +644,8 @@ internal static class Program
             $"Zapis przed anulowaniem w układzie, drzewie dostępności i kolejności Tab, {lang}");
 
         string releaseNotes = ProductInfo.InstalledReleaseNotes();
-        Check(releaseNotes.Contains(T("filtr górnoprzepustowy", "high-pass filter"), StringComparison.Ordinal) &&
-            releaseNotes.Contains(T("Podświetlenie QuadCast 2", "lighting"), StringComparison.Ordinal),
+        Check(releaseNotes.Contains("Ctrl+Shift+F10", StringComparison.Ordinal) &&
+            releaseNotes.Contains(T("sprzętowe wyciszenie", "hardware mute"), StringComparison.Ordinal),
             $"Opis zainstalowanego wydania jest w EXE po {lang}");
         using var whatsNew = new UpdateCompletedDialog(AppTheme.Dark, releaseNotes);
         var text = Descendants(whatsNew).OfType<TextBox>().Single();

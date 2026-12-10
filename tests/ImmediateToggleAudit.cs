@@ -30,6 +30,7 @@ internal static class ImmediateToggleAudit
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
         var cancellation = timeout.Token;
         var tabs = Descendants(form).OfType<TabControl>().Single();
+        await WaitUntil(() => tabs.TabPages.Count == 4, cancellation);
         var live = Find<CheckBox>(form, "Stosuj zmiany ustawień w locie");
         var output = Find<TextBox>(form, "Komunikat hyperprosz");
         var headsetPage = tabs.TabPages[0];

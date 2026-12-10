@@ -23,6 +23,32 @@ internal static class QuadPanelAudit
         }
         Console.WriteLine($"OK  Przywrócono filtr {filter}.");
 
+        if (before.Muted == false)
+        {
+            var windowsState = WindowsAudio.Read(WindowsAudio.QuadCastName).Capture;
+            try
+            {
+                var muted = await QuadCastController.ToggleMuteAsync(timeout.Token);
+                Require(muted == (before with { Muted = true }), "The shortcut must toggle hardware mute alone.");
+                Require(WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windowsState, "Windows input settings changed.");
+                var unmuted = await QuadCastController.ToggleMuteAsync(timeout.Token);
+                Require(unmuted == before, "The second press must restore the hardware mute state.");
+                Require(WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windowsState, "Windows input settings changed.");
+                Console.WriteLine("OK  Dwa przełączenia skrótu zmieniły wyłącznie stan sprzętowy. Poziom i wyciszenie wejścia w Windows zachowane.");
+            }
+            finally
+            {
+                using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var current = await QuadCastController.ReadAsync(restore.Token);
+                if (current.Muted != before.Muted)
+                    _ = await QuadCastController.ChangeAsync(null, before.Muted, restore.Token);
+            }
+        }
+        else
+        {
+            Console.WriteLine("Pominięto zmianę wyciszenia. Mikrofon był już wyciszony lub nie zwrócił stanu.");
+        }
+
         var controller = QuadCastLighting.FindController() ?? throw new IOException("No QuadCast 2 lighting controller.");
         using var light = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

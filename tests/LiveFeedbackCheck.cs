@@ -190,7 +190,7 @@ internal static class LiveFeedbackCheck
             {
                 muteChanged = true;
                 _ = await Task.Run(() => QuadCastController.ChangeAsync(null, true, cancellation), cancellation);
-                await WaitForAsync(form, "Mikrofon wyciszony sprzętowo.", cancellation);
+                await WaitForAsync(form, "QuadCast 2 wyciszony sprzętowo.", cancellation);
             }
             else
             {

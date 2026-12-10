@@ -45,6 +45,10 @@ Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shif
 
 W **Ustawienia… → Ogólne** możesz zaznaczyć **Ctrl+Shift+F11 pokazuje i chowa okno**. Po zapisaniu skrót działa także z innych aplikacji i po starcie hyperprosz w zasobniku. Domyślnie jest wyłączony. Jeśli Windows zgłosi, że skrót jest zajęty, hyperprosz pokazuje komunikat. Użytkownicy JAWS mogą zostawić pole odznaczone, ponieważ JAWS używa tej kombinacji do odczytu zawartości zasobnika.
 
+W **Ustawienia… → Ogólne** możesz zaznaczyć **Ctrl+Shift+F10 przełącza wyciszenie QuadCast 2**. Skrót jest domyślnie wyłączony. Działa także z zasobnika i przełącza wyciszenie w mikrofonie przez USB. Po potwierdzeniu stanu NVDA powie „QuadCast 2 wyciszony sprzętowo” albo „QuadCast 2 odciszony sprzętowo”. Gdy mikrofon jest niedostępny, program zgłosi problem. Komunikaty o wyciszeniu przyciskiem dotykowym ustawisz osobno.
+
+Karty są widoczne dla wykrytych urządzeń. Po odłączeniu znikają, a po ponownym wykryciu wracają w tej samej kolejności. Gdy nie ma żadnego obsługiwanego sprzętu, dostępne są nadal ustawienia aplikacji, przycisk odświeżenia i status.
+
 ## Aktualizacje
 
 **Ustawienia… → Ogólne → Aktualizacje** mają przełącznik **Sprawdzaj aktualizacje automatycznie** i pole **Częstotliwość sprawdzania w tle**. Domyślny odstęp to **5 min**. Sprawdzanie działa także w zasobniku. Dawne odstępy jednodniowe, tygodniowe i 30-dniowe są przeliczane na minuty. **Sprawdź aktualizacje teraz** jest dostępne również w menu pomocy i zasobnika.

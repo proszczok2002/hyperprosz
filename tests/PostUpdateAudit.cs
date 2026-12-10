@@ -120,7 +120,17 @@ internal static class PostUpdateAudit
                     Require(shortcut.Checked && settings.Selection.ToggleWindowShortcut,
                         "The accessible checkbox action must select the shortcut.");
                     Log("Akcja dostępności zaznaczyła skrót.");
+                    var microphone = Descendants(settings).OfType<CheckBox>().Single(
+                        control => control.AccessibleName?.StartsWith("Ctrl+Shift+F10", StringComparison.Ordinal) == true);
+                    var next = Message.Create(shortcut.Handle, 0x0100, (nint)Keys.Tab, 1);
+                    Require(shortcut.PreProcessMessage(ref next) && microphone.Focused && !microphone.Checked,
+                        "Tab must move to the separate hardware mute shortcut.");
+                    Log($"Fokus i stan: {microphone.AccessibleName}, odznaczony.");
                     await Task.Delay(700);
+                    microphone.AccessibilityObject.DoDefaultAction();
+                    Require(settings.Selection.ToggleWindowShortcut && settings.Selection.ToggleMicrophoneShortcut,
+                        "Both shortcuts can be enabled independently.");
+                    await Task.Delay(500);
                     var save = (Button)settings.AcceptButton!;
                     var cancel = (Button)settings.CancelButton!;
                     save.Focus();
@@ -142,9 +152,10 @@ internal static class PostUpdateAudit
         void CheckQuadPanel()
         {
             using var form = new MainForm(startHardware: false);
+            form.DisplayQuadSettings(new(QuadPolarPattern.Stereo, true, 85, false) { Present = true });
             var tabs = Descendants(form).OfType<TabControl>().Single();
-            var device = tabs.TabPages[2];
-            var sound = tabs.TabPages[3];
+            var device = tabs.TabPages[0];
+            var sound = tabs.TabPages[1];
             string[] names = [
                 T("Wycisz sprzętowo mikrofon", "Hardware mute for microphone"),
                 T("Wyłącz podświetlenie QuadCast 2", "Turn off QuadCast 2 lighting"),
@@ -158,10 +169,9 @@ internal static class PostUpdateAudit
             {
                 try
                 {
-                    Require(tabs.TabPages.Count == 4 && device.Text == T("Ustawienia mikrofonu", "Microphone settings") &&
+                    Require(tabs.TabPages.Count == 2 && device.Text == T("Ustawienia mikrofonu", "Microphone settings") &&
                         sound.Text == T("Ustawienia dźwięku mikrofonu", "Microphone sound settings"),
-                        "The microphone hardware and sound have separate tabs following the headset equalizer.");
-                    form.DisplayQuadSettings(new(QuadPolarPattern.Stereo, true, 85, false));
+                        "A detected microphone exposes its two cards without headset cards.");
                     tabs.SelectedTab = device;
                     controls[^1].Enabled = true; // Expose the option for focus without starting live audio.
                     foreach (var box in controls)

@@ -8,6 +8,7 @@ internal sealed class SettingsDialog : Form
     private readonly ComboBox theme;
     private readonly CheckBox startup;
     private readonly CheckBox windowShortcut;
+    private readonly CheckBox microphoneShortcut;
     private readonly CheckBox automatic;
     private readonly CheckBox automaticUpdates;
     private readonly ComboBox updateInterval;
@@ -16,7 +17,8 @@ internal sealed class SettingsDialog : Form
     internal ReleaseUpdate? AcceptedUpdate { get; private set; }
 
     public SettingsDialog(AppSettings settings, bool notifications = false,
-        Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null, string? windowShortcutProblem = null)
+        Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null, string? windowShortcutProblem = null,
+        string? microphoneShortcutProblem = null, bool headsetAvailable = true, bool microphoneAvailable = true)
     {
         initial = settings;
         Text = T("Ustawienia hyperprosz", "hyperprosz settings");
@@ -47,6 +49,16 @@ internal sealed class SettingsDialog : Form
         if (windowShortcutProblem is not null)
         {
             fields.Controls.Add(new Label { Text = windowShortcutProblem, AutoSize = true, MaximumSize = new Size(420, 0) });
+        }
+        microphoneShortcut = AddCheck(fields, T("Ctrl+Shift+F10 przełącza wyciszenie &QuadCast 2",
+            "Ctrl+Shift+F10 toggles QuadCast 2 mu&te"), settings.ToggleMicrophoneShortcut);
+        microphoneShortcut.AccessibleDescription = T(
+            "Skrót działa w tle i przełącza sprzętowe wyciszenie mikrofonu QuadCast 2.",
+            "Works in the background and toggles hardware mute on the QuadCast 2 microphone.");
+        if (microphoneShortcutProblem is not null)
+        {
+            microphoneShortcut.AccessibleDescription += " " + microphoneShortcutProblem;
+            fields.Controls.Add(new Label { Text = microphoneShortcutProblem, AutoSize = true, MaximumSize = new Size(420, 0) });
         }
         automatic = AddCheck(fields, T("Czytaj zmiany &sprzętu przez NVDA", "Read &device changes through NVDA"), settings.Announcements.Enabled);
         var updateFields = new FlowLayoutPanel
@@ -104,7 +116,8 @@ internal sealed class SettingsDialog : Form
         updateGroup.Controls.Add(updateFields);
         fields.Controls.Add(updateGroup);
         tabs.TabPages.Add(general);
-        tabs.TabPages.Add(Page(T("Słuchawki Cloud III S", "Cloud III S headset"), settings.Announcements, [
+        if (headsetAvailable)
+            tabs.TabPages.Add(Page(T("Słuchawki Cloud III S", "Cloud III S headset"), settings.Announcements, [
             (HardwareSignal.HeadsetVolume, T("Głośność słuchawek", "Headset playback volume")),
             (HardwareSignal.HeadsetPlaybackMute, T("Wyciszenie odtwarzania w Windows", "Playback mute in Windows")),
             (HardwareSignal.HeadsetInput, T("Poziom mikrofonu słuchawek", "Headset microphone level")),
@@ -117,7 +130,8 @@ internal sealed class SettingsDialog : Form
             (HardwareSignal.HeadsetAutoOff, T("Zmiana czasu automatycznego wyłączenia", "Automatic power-off time")),
             (HardwareSignal.HeadsetEqualizer, T("Zastosowanie korektora", "Equalizer applied"))
         ]));
-        tabs.TabPages.Add(Page(T("Mikrofon QuadCast 2", "QuadCast 2 microphone"), settings.Announcements, [
+        if (microphoneAvailable)
+            tabs.TabPages.Add(Page(T("Mikrofon QuadCast 2", "QuadCast 2 microphone"), settings.Announcements, [
             (HardwareSignal.QuadCastPattern, T("Charakterystyka kierunkowa", "Polar pattern")),
             (HardwareSignal.QuadCastInput, T("Poziom mikrofonu QuadCast 2", "QuadCast 2 microphone level")),
             (HardwareSignal.QuadCastTouchMute, T("Sprzętowe wyciszenie QuadCast 2", "QuadCast 2 hardware mute")),
@@ -142,12 +156,12 @@ internal sealed class SettingsDialog : Form
         layout.Controls.Add(tabs, 0, 0);
         layout.Controls.Add(buttons, 0, 1);
         Controls.Add(layout);
-        tabs.SelectedIndex = notifications ? 1 : 0;
+        tabs.SelectedIndex = notifications && tabs.TabPages.Count > 1 ? 1 : 0;
         AcceptButton = save;
         CancelButton = cancel;
         Shown += (_, _) =>
         {
-            if (notifications)
+            if (tabs.SelectedIndex > 0)
                 tabs.Focus();
             else
                 language.Focus();
@@ -161,9 +175,11 @@ internal sealed class SettingsDialog : Form
         Theme = (AppTheme)theme.SelectedIndex,
         StartWithWindows = startup.Checked,
         ToggleWindowShortcut = windowShortcut.Checked,
+        ToggleMicrophoneShortcut = microphoneShortcut.Checked,
         AutomaticUpdates = automaticUpdates.Checked,
         UpdateIntervalMinutes = updateIntervals[updateInterval.SelectedIndex],
-        Announcements = new(automatic.Checked, boxes.Where(item => !item.Value.Checked).Select(item => item.Key))
+        Announcements = new(automatic.Checked, Enum.GetValues<HardwareSignal>().Where(signal =>
+            boxes.TryGetValue(signal, out var box) ? !box.Checked : !initial.Announcements.Includes(signal)))
     };
 
     private static FlowLayoutPanel Fields(TabPage page)

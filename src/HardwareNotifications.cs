@@ -69,9 +69,12 @@ internal sealed class HardwareNotifications
 
     internal static HardwareMessage Describe(HardwareSignal signal, int value) => new(signal, signal switch
     {
-        HardwareSignal.HeadsetMicrophone or HardwareSignal.QuadCastTouchMute => value == 1
+        HardwareSignal.HeadsetMicrophone => value == 1
             ? T("Mikrofon wyciszony sprzętowo.", "Microphone muted on the device.")
             : T("Mikrofon odciszony sprzętowo.", "Microphone unmuted on the device."),
+        HardwareSignal.QuadCastTouchMute => value == 1
+            ? T("QuadCast 2 wyciszony sprzętowo.", "QuadCast 2 muted on the device.")
+            : T("QuadCast 2 odciszony sprzętowo.", "QuadCast 2 unmuted on the device."),
         HardwareSignal.HeadsetSidetone => value == 1
             ? T("Podsłuch włączony.", "Sidetone on.") : T("Podsłuch wyłączony.", "Sidetone off."),
         HardwareSignal.HeadsetLink => value == 1

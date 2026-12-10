@@ -26,6 +26,8 @@ internal sealed partial class MainForm
     private int trayFocusRevision;
     private bool exiting;
     private int? windowShortcutError;
+    private int? microphoneShortcutError;
+    private bool togglingMicrophone;
 
     private void CreateTray()
     {
@@ -57,24 +59,81 @@ internal sealed partial class MainForm
         tray = new TrayIcon(Icon ?? SystemIcons.Application, trayMenu);
         tray.Activated += RevealWindow;
         tray.WindowShortcutPressed += ToggleWindowFromShortcut;
-        UpdateWindowShortcut();
+        tray.MicrophoneShortcutPressed += async () => await ToggleMicrophoneFromShortcutAsync();
+        UpdateShortcuts();
         var cancellation = closing.Token;
         trayFocusDelay.Tick += async (_, _) => await ReadTrayFocusAsync();
         trayFocus = new(focused => Post(() => SetTrayFocus(focused), cancellation));
     }
 
-    private void UpdateWindowShortcut() =>
+    private void UpdateShortcuts()
+    {
         windowShortcutError = tray?.SetWindowShortcut(settings.ToggleWindowShortcut);
+        microphoneShortcutError = tray?.SetMicrophoneShortcut(settings.ToggleMicrophoneShortcut);
+    }
 
-    private string? WindowShortcutProblem => windowShortcutError switch
+    private string? WindowShortcutProblem => ShortcutProblem("Ctrl+Shift+F11", windowShortcutError);
+    private string? MicrophoneShortcutProblem => ShortcutProblem("Ctrl+Shift+F10", microphoneShortcutError);
+
+    private static string? ShortcutProblem(string keys, int? error) => error switch
     {
         null => null,
         TrayIcon.HotkeyAlreadyRegistered => T(
-            "Ctrl+Shift+F11 jest już zarejestrowany w Windows. Skrót hyperprosz jest nieaktywny.",
-            "Ctrl+Shift+F11 is already registered in Windows. The hyperprosz shortcut is inactive."),
-        int code => T($"Nie udało się zmienić rejestracji Ctrl+Shift+F11. Kod Windows: {code}.",
-            $"Could not change the registration of Ctrl+Shift+F11. Windows error: {code}.")
+            $"{keys} jest już zarejestrowany w Windows. Skrót hyperprosz jest nieaktywny.",
+            $"{keys} is already registered in Windows. The hyperprosz shortcut is inactive."),
+        int code => T($"Nie udało się zmienić rejestracji {keys}. Kod Windows: {code}.",
+            $"Could not change the registration of {keys}. Windows error: {code}.")
     };
+
+    private async Task ToggleMicrophoneFromShortcutAsync()
+    {
+        if (!settings.ToggleMicrophoneShortcut || !startHardware || togglingMicrophone || monitoringDisposed || handingOffUpdate)
+            return;
+
+        togglingMicrophone = true;
+        quadWrites++;
+        var cancellation = closing.Token;
+        try
+        {
+            string message;
+            bool failed = false;
+            try
+            {
+                var state = await Task.Run(() => QuadCastController.ToggleMuteAsync(cancellation), cancellation);
+                if (cancellation.IsCancellationRequested)
+                    return;
+                DisplayQuadSettings(state);
+                UpdateQuadAnnouncements(state, announce: false);
+                message = HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, state.Muted == true ? 1 : 0).Text;
+            }
+            catch (Exception error) when (DeviceError(error))
+            {
+                failed = true;
+                message = T($"Nie udało się przełączyć wyciszenia QuadCast 2. {error.Message}",
+                    $"Could not toggle QuadCast 2 mute. {error.Message}");
+            }
+            if (cancellation.IsCancellationRequested)
+                return;
+            result.Text = message;
+            if (!failed)
+            {
+                LastHardwareMessage = message;
+                LastHardwareSpeechStatus = null;
+            }
+
+            int? status = await SendToNvdaAsync(() => message, cancellation);
+            if (!failed && LastHardwareMessage == message)
+                LastHardwareSpeechStatus = status;
+            if (status != 0 && !cancellation.IsCancellationRequested)
+                Announce(result, message, failed);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally
+        {
+            quadWrites--;
+            togglingMicrophone = false;
+        }
+    }
 
     private void ToggleWindowFromShortcut()
     {
@@ -105,7 +164,7 @@ internal sealed partial class MainForm
         if (WindowState == FormWindowState.Minimized)
             WindowState = FormWindowState.Normal;
         Activate();
-        tabs.Focus();
+        FocusDevicePage();
     }
 
     private void ExitApplication()

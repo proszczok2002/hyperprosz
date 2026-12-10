@@ -15,6 +15,7 @@ internal sealed record AppSettings
     public AppTheme Theme { get; init; } = AppTheme.Dark;
     public bool StartWithWindows { get; init; }
     public bool ToggleWindowShortcut { get; init; }
+    public bool ToggleMicrophoneShortcut { get; init; }
     public bool ApplyDeviceChangesImmediately { get; init; } = true;
     public bool QuadCastLightsOff { get; init; }
     public AnnouncementPreferences Announcements { get; init; } = new();
@@ -82,6 +83,7 @@ internal sealed record AppSettings
             },
             StartWithWindows = Flag("Interface.StartWithWindows", false),
             ToggleWindowShortcut = Flag("Interface.ToggleWindowShortcut", false),
+            ToggleMicrophoneShortcut = Flag("Interface.ToggleMicrophoneShortcut", false),
             ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
             QuadCastLightsOff = Flag("Devices.QuadCastLightsOff", false),
             AutomaticUpdates = Flag("Updates.Automatic", true),
@@ -122,6 +124,7 @@ internal sealed record AppSettings
             $"Theme={Theme.ToString().ToLowerInvariant()}",
             $"StartWithWindows={Flag(StartWithWindows)}",
             $"ToggleWindowShortcut={Flag(ToggleWindowShortcut)}",
+            $"ToggleMicrophoneShortcut={Flag(ToggleMicrophoneShortcut)}",
             "",
             "[Devices]",
             $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",

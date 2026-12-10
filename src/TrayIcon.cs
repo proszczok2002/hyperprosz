@@ -8,6 +8,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private const int CallbackMessage = 0x8000 + 17;
     private const int HotkeyMessage = 0x0312;
     private const int WindowShortcutId = 1;
+    private const int MicrophoneShortcutId = 2;
     private const uint ShiftControlNoRepeat = 0x0004 | 0x0002 | 0x4000;
     internal const int HotkeyAlreadyRegistered = 1409;
     private const int Add = 0;
@@ -23,6 +24,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private readonly System.Windows.Forms.Timer registrationTimer = new() { Interval = 1500 };
     private bool modernCallbacks;
     private bool windowShortcutRegistered;
+    private bool microphoneShortcutRegistered;
 
     internal TrayIcon(Icon icon, ContextMenuStrip menu)
     {
@@ -36,22 +38,29 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
 
     internal event Action? Activated;
     internal event Action? WindowShortcutPressed;
+    internal event Action? MicrophoneShortcutPressed;
     internal bool IsRegistered { get; private set; }
 
     internal string Tooltip => ProductInfo.Caption;
 
-    internal int? SetWindowShortcut(bool enabled)
+    internal int? SetWindowShortcut(bool enabled) =>
+        SetShortcut(enabled, WindowShortcutId, Keys.F11, ref windowShortcutRegistered);
+
+    internal int? SetMicrophoneShortcut(bool enabled) =>
+        SetShortcut(enabled, MicrophoneShortcutId, Keys.F10, ref microphoneShortcutRegistered);
+
+    private int? SetShortcut(bool enabled, int id, Keys key, ref bool registered)
     {
-        if (windowShortcutRegistered == enabled)
+        if (registered == enabled)
             return null;
 
         bool changed = enabled
-            ? RegisterHotKey(Handle, WindowShortcutId, ShiftControlNoRepeat, (uint)Keys.F11)
-            : UnregisterHotKey(Handle, WindowShortcutId);
+            ? RegisterHotKey(Handle, id, ShiftControlNoRepeat, (uint)key)
+            : UnregisterHotKey(Handle, id);
         if (!changed)
             return Marshal.GetLastPInvokeError();
 
-        windowShortcutRegistered = enabled;
+        registered = enabled;
         return null;
     }
 
@@ -69,6 +78,11 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         if (message.Msg == HotkeyMessage && message.WParam == WindowShortcutId && windowShortcutRegistered)
         {
             WindowShortcutPressed?.Invoke();
+            return;
+        }
+        if (message.Msg == HotkeyMessage && message.WParam == MicrophoneShortcutId && microphoneShortcutRegistered)
+        {
+            MicrophoneShortcutPressed?.Invoke();
             return;
         }
         if (message.Msg == TaskbarCreated)
@@ -115,6 +129,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
         if (Handle == 0)
             return;
         _ = SetWindowShortcut(false);
+        _ = SetMicrophoneShortcut(false);
         menu.Closed -= MenuClosed;
         registrationTimer.Dispose();
         if (IsRegistered)

@@ -22,6 +22,30 @@ internal static class WindowShortcutAudit
             Application.DoEvents();
             var tray = (TrayIcon)typeof(MainForm).GetField("tray", InstancePrivate)!.GetValue(form)!;
             var save = typeof(MainForm).GetMethod("SaveSettings", InstancePrivate)!;
+            int micActivations = 0;
+            tray.MicrophoneShortcutPressed += () => micActivations++;
+            _ = SendMessage(tray.Handle, HotkeyMessage, 2, (nint)(((uint)Keys.F10 << 16) | ShiftControl));
+            Require(micActivations == 0, "The microphone shortcut must be off by default.");
+            save.Invoke(form, [form.Settings with { ToggleMicrophoneShortcut = true }, null, false]);
+            Require(AppSettings.Read(config).ToggleMicrophoneShortcut && !AppSettings.Read(config).ToggleWindowShortcut,
+                "Enabling the mic shortcut must leave the window shortcut off.");
+            var micProblem = (string?)typeof(MainForm).GetProperty("MicrophoneShortcutProblem", InstancePrivate)!.GetValue(form);
+            if (micProblem is null)
+            {
+                _ = SendMessage(tray.Handle, HotkeyMessage, 2, (nint)(((uint)Keys.F10 << 16) | ShiftControl));
+                Require(micActivations == 1 && !form.Visible, "The new chord must dispatch only the microphone action.");
+            }
+            else
+            {
+                Require(micProblem.Contains("already registered", StringComparison.Ordinal), "Unexpected microphone registration failure.");
+                Console.WriteLine("OK  Zajęte Ctrl+Shift+F10 zgłasza kolizję.");
+            }
+            save.Invoke(form, [form.Settings with { ToggleMicrophoneShortcut = false }, null, false]);
+            _ = SendMessage(tray.Handle, HotkeyMessage, 2, (nint)(((uint)Keys.F10 << 16) | ShiftControl));
+            Require(micActivations == (micProblem is null ? 1 : 0) && !AppSettings.Read(config).ToggleMicrophoneShortcut,
+                "Disabling Ctrl+Shift+F10 must stop dispatch and save the setting.");
+            Console.WriteLine("OK  Skrót QuadCast 2 ma osobną rejestrację, akcję i preferencję.");
+
             bool reserved = RegisterHotKey(0, CompetitorId, ShiftControl, (uint)Keys.F11);
             int reservationError = Marshal.GetLastPInvokeError();
             Require(reserved || reservationError == TrayIcon.HotkeyAlreadyRegistered,
@@ -103,6 +127,72 @@ internal static class WindowShortcutAudit
         }
         CheckAvailable();
         Console.WriteLine("OK  Ukryty start odczytuje zapisany skrót, a zakończenie zwalnia rejestrację.");
+    }
+
+    internal static void RunMicrophoneHardware(string config)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        UiText.SetLanguage(UiLanguage.Polish);
+        var preferences = new AppSettings { AutomaticUpdates = false, ToggleMicrophoneShortcut = true };
+        preferences.Save(config);
+        using var form = new MainForm(settings: preferences, settingsPath: config);
+        using var context = new ApplicationContext();
+        form.StartInTray();
+        Exception? failure = null;
+        form.BeginInvoke(async () =>
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var token = timeout.Token;
+                var before = await QuadCastController.ReadAsync(token);
+                var windows = WindowsAudio.Read(WindowsAudio.QuadCastName).Capture
+                    ?? throw new IOException("Windows did not report a QuadCast 2 capture endpoint.");
+                var problem = (string?)typeof(MainForm).GetProperty("MicrophoneShortcutProblem", InstancePrivate)!.GetValue(form);
+                Require(problem is null, problem ?? "Ctrl+Shift+F10 registration failed.");
+                var tray = (TrayIcon)typeof(MainForm).GetField("tray", InstancePrivate)!.GetValue(form)!;
+                if (before.Muted != false)
+                {
+                    Require(before.Muted == true, "QuadCast 2 did not confirm the starting hardware state.");
+                    var same = await QuadCastController.ChangeAsync(null, true, token);
+                    Require(same.Muted == true && WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windows,
+                        "Requesting an unchanged hardware mute must leave Windows capture settings intact.");
+                    Console.WriteLine("OK  QuadCast 2 potwierdził wyciszenie przez USB. Odczyt wejścia Windows bez zmian.");
+                    Console.WriteLine("Pominięto przełączanie skrótem. Próba nie odcisza mikrofonu wyciszonego na starcie.");
+                    return;
+                }
+                try
+                {
+                    await PressAndReadAsync(true, "QuadCast 2 wyciszony sprzętowo.");
+                    await PressAndReadAsync(false, "QuadCast 2 odciszony sprzętowo.");
+                }
+                finally
+                {
+                    using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    if ((await QuadCastController.ReadAsync(restore.Token)).Muted != before.Muted)
+                        _ = await QuadCastController.ChangeAsync(null, before.Muted, restore.Token);
+                }
+
+                async Task PressAndReadAsync(bool muted, string expected)
+                {
+                    _ = SendMessage(tray.Handle, HotkeyMessage, 2, (nint)(((uint)Keys.F10 << 16) | ShiftControl));
+                    while (form.LastHardwareMessage != expected || form.LastHardwareSpeechStatus is null)
+                        await Task.Delay(25, token);
+                    Require(form.LastHardwareSpeechStatus == 0, "NVDA did not accept the microphone confirmation.");
+                    Require((await QuadCastController.ReadAsync(token)).Muted == muted && !form.Visible,
+                        "The shortcut must toggle hardware mute in the tray.");
+                    Require(WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windows,
+                        "Windows input settings changed.");
+                    Console.WriteLine($"OK  {expected} Potwierdzenie USB i NVDA, odczyt wejścia Windows bez zmian.");
+                }
+            }
+            catch (Exception error) { failure = error; }
+            finally { context.ExitThread(); }
+        });
+        Application.Run(context);
+        if (failure is not null)
+            throw new InvalidOperationException("The QuadCast 2 shortcut audit failed.", failure);
     }
 
     private static void Press(TrayIcon tray) =>

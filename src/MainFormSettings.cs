@@ -15,7 +15,7 @@ internal sealed partial class MainForm
 
     internal void RestoreView(int tab, Rectangle? bounds, FormWindowState state)
     {
-        tabs.SelectedIndex = tab;
+        tabToRestore = tab >= 0 && tab < devicePages.Length ? devicePages[tab] : null;
         if (bounds is Rectangle previous)
         {
             StartPosition = FormStartPosition.Manual;
@@ -31,7 +31,7 @@ internal sealed partial class MainForm
             string executable = Environment.ProcessPath!;
             var current = settings with { StartWithWindows = WindowsStartup.IsEnabled(executable) };
             using var dialog = new SettingsDialog(current, notifications, updates is null ? null : CheckFromSettingsAsync,
-                WindowShortcutProblem);
+                WindowShortcutProblem, MicrophoneShortcutProblem, HeadsetAvailable, QuadCastAvailable);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 var accepted = dialog.AcceptedUpdate;
@@ -78,13 +78,13 @@ internal sealed partial class MainForm
 
         bool reload = settings.Language != selection.Language || settings.Theme != selection.Theme;
         settings = selection;
-        UpdateWindowShortcut();
+        UpdateShortcuts();
         automaticSpeech.Checked = announcementPreferences.Enabled;
         ScheduleAutomaticUpdateCheck();
         if (reload && !deferReload)
             QueueInterfaceReload();
-        else if (executable is not null && WindowShortcutProblem is { } problem)
-            Report(problem, error: true);
+        else if (executable is not null && (WindowShortcutProblem is not null || MicrophoneShortcutProblem is not null))
+            Report(string.Join(" ", new[] { WindowShortcutProblem, MicrophoneShortcutProblem }.OfType<string>()), error: true);
         else
             Report(T("Zapisano ustawienia.", "Settings saved."));
         return reload;
@@ -92,7 +92,7 @@ internal sealed partial class MainForm
 
     private void QueueInterfaceReload()
     {
-        ViewBeforeReload = (tabs.SelectedIndex, WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState);
+        ViewBeforeReload = (Array.IndexOf(devicePages, tabs.SelectedTab), WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState);
         BeginInvoke(() =>
         {
             ReloadInterface = true;

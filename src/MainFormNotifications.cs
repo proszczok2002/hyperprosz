@@ -17,7 +17,8 @@ internal sealed partial class MainForm
     private readonly DeviceEdit<QuadPolarPattern> quadPatternEdit;
     private readonly Button applyQuad = Push(T("Zastosuj ustawienia &QuadCast 2", "Apply &QuadCast 2 settings"));
     private QuadSettings quad = new();
-    private bool writingQuad;
+    private int quadWrites;
+    private bool writingQuad => quadWrites != 0;
     private bool writingHeadset;
     internal string LastHardwareMessage { get; private set; } = T("Brak ostatnich zmian sprzętu.", "No recent device changes.");
     internal int? LastHardwareSpeechStatus { get; private set; }
@@ -54,7 +55,11 @@ internal sealed partial class MainForm
         quadMute.Edited += () => QueueLiveChange(HardwareSignal.QuadCastTouchMute, () => ApplyQuadAsync(HardwareSignal.QuadCastTouchMute));
         Add(grid, applyQuad);
         applyQuad.Click += async (_, _) => await ApplyQuadAsync();
-        DisplayQuadSettings(new());
+        applyQuad.Enabled = false;
+        applyQuadFilter.Enabled = false;
+        quadPattern.Enabled = false;
+        quadMute.Display(null);
+        quadHighPass.Display(null);
     }
 
     internal void DisplayQuadSettings(QuadSettings state, bool completed = false)
@@ -66,6 +71,7 @@ internal sealed partial class MainForm
         applyQuad.Enabled = state.Pattern is not null || state.Muted is not null;
         applyQuadFilter.Enabled = state.HighPass is not null;
         DisplayQuadCastMute(state.Muted);
+        UpdateDeviceTabs();
     }
 
     private Task ApplyQuadAsync(HardwareSignal? only = null) => WorkAsync("", async () =>
@@ -81,7 +87,7 @@ internal sealed partial class MainForm
         }
 
         result.Text = T("Zapisuję ustawienia QuadCast 2.", "Saving QuadCast 2 settings.");
-        writingQuad = true;
+        quadWrites++;
         try
         {
             var state = await Task.Run(() => QuadCastController.ChangeAsync(pattern, mute, closing.Token, highPass: filter));
@@ -103,7 +109,7 @@ internal sealed partial class MainForm
                 completed: true);
             Report(string.Join(" ", errors), error: true);
         }
-        finally { writingQuad = false; }
+        finally { quadWrites--; }
     });
 
     private void StartMonitoring(CancellationToken cancellation)
@@ -162,7 +168,7 @@ internal sealed partial class MainForm
             var current = update.Signal == HardwareSignal.QuadCastPattern
                 ? quad with { Pattern = (QuadPolarPattern?)update.Value }
                 : quad with { Muted = update.Value == 1 };
-            DisplayQuadSettings(current);
+            DisplayQuadSettings(current with { Present = true });
             Stage(update with { Announce = !writingQuad });
         }, cancellation), cancellation), cancellation);
 
@@ -176,6 +182,7 @@ internal sealed partial class MainForm
                 Stage(new(level, state?.Percent, announce));
                 Stage(new(mute, Bit(state?.Muted), announce));
                 (model == WindowsAudio.QuadCastName ? quadAudio : cloudAudio).UpdateLive(flow, state);
+                UpdateDeviceTabs();
             }, cancellation), cancellation), cancellation);
     }
 
