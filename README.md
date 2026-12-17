@@ -43,9 +43,13 @@ Na karcie **Ustawienia mikrofonu** znajdziesz charakterystykę, wyciszenie sprz�
 
 Naciśnij **Windows+B**, przejdź strzałkami do ikony hyperprosz i użyj **Shift+F10** lub klawisza menu. Gdy ikona jest schowana, otwórz listę ukrytych ikon. Enter na ikonie otwiera główne okno. Z menu wybierz **Odczytaj stan sprzętu i NVDA**, aby usłyszeć bieżący stan. Z tego menu otworzysz też ustawienia, sprawdzisz aktualizacje lub całkowicie zakończysz program.
 
-W **Ustawienia… → Ogólne** możesz zaznaczyć **Ctrl+Shift+F11 pokazuje i chowa okno**. Po zapisaniu skrót działa także z innych aplikacji i po starcie hyperprosz w zasobniku. Domyślnie jest wyłączony. Jeśli Windows zgłosi, że skrót jest zajęty, hyperprosz pokazuje komunikat. Użytkownicy JAWS mogą zostawić pole odznaczone, ponieważ JAWS używa tej kombinacji do odczytu zawartości zasobnika.
+W **Ustawienia… → Ogólne** zaznacz skróty, których chcesz używać. Po zapisaniu działają także z zasobnika i w innych aplikacjach. Każdy ma osobny przełącznik i jest domyślnie wyłączony.
 
-W **Ustawienia… → Ogólne** możesz zaznaczyć **Ctrl+Shift+F10 przełącza wyciszenie QuadCast 2**. Skrót jest domyślnie wyłączony. Działa także z zasobnika i przełącza wyciszenie w mikrofonie przez USB. Po potwierdzeniu stanu NVDA powie „QuadCast 2 wyciszony sprzętowo” albo „QuadCast 2 odciszony sprzętowo”. Gdy mikrofon jest niedostępny, program zgłosi problem. Komunikaty o wyciszeniu przyciskiem dotykowym ustawisz osobno.
+- **Ctrl+Shift+F8** ustawia następną charakterystykę QuadCast 2 od razu. Kolejność to kardioidalna, dookólna, stereo i dwukierunkowa. NVDA podaje charakterystykę potwierdzoną przez USB.
+- **Ctrl+Shift+F10** przełącza sprzętowe wyciszenie QuadCast 2 przez USB. Komunikaty o wyciszeniu przyciskiem dotykowym ustawisz osobno.
+- **Ctrl+Shift+F11** pokazuje i chowa okno. JAWS używa tej kombinacji do odczytu zawartości zasobnika, więc możesz przypisać inną.
+
+Obok każdego pola jest przycisk **Zmień…**. Klawiszem **Tab** przechodzisz po modyfikatorach i liście klawiszy, **Spacja** zaznacza modyfikator, a strzałki wybierają klawisz. **Przywróć domyślną kombinację** przywraca klawisze dla wybranej akcji. Po naciśnięciu **OK** użyj **Zapisz** w ustawieniach. Jeśli Windows zgłosi, że kombinacja jest zajęta, hyperprosz poda, którego skrótu dotyczy problem.
 
 Karty są widoczne dla wykrytych urządzeń. Po odłączeniu znikają, a po ponownym wykryciu wracają w tej samej kolejności. Gdy nie ma żadnego obsługiwanego sprzętu, dostępne są nadal ustawienia aplikacji, przycisk odświeżenia i status.
 

@@ -31,7 +31,7 @@ internal sealed partial class MainForm
             string executable = Environment.ProcessPath!;
             var current = settings with { StartWithWindows = WindowsStartup.IsEnabled(executable) };
             using var dialog = new SettingsDialog(current, notifications, updates is null ? null : CheckFromSettingsAsync,
-                WindowShortcutProblem, MicrophoneShortcutProblem, HeadsetAvailable, QuadCastAvailable);
+                WindowShortcutProblem, MicrophoneShortcutProblem, HeadsetAvailable, QuadCastAvailable, PatternShortcutProblem);
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {
                 var accepted = dialog.AcceptedUpdate;
@@ -83,8 +83,8 @@ internal sealed partial class MainForm
         ScheduleAutomaticUpdateCheck();
         if (reload && !deferReload)
             QueueInterfaceReload();
-        else if (executable is not null && (WindowShortcutProblem is not null || MicrophoneShortcutProblem is not null))
-            Report(string.Join(" ", new[] { WindowShortcutProblem, MicrophoneShortcutProblem }.OfType<string>()), error: true);
+        else if (executable is not null && shortcutErrors.Count > 0)
+            Report(string.Join(" ", new[] { WindowShortcutProblem, MicrophoneShortcutProblem, PatternShortcutProblem }.OfType<string>()), error: true);
         else
             Report(T("Zapisano ustawienia.", "Settings saved."));
         return reload;

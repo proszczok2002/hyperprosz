@@ -53,13 +53,19 @@ internal static class QuadCastController
     }
 
     public static Task<QuadSettings> ChangeAsync(QuadPolarPattern? pattern, bool? muted,
-        CancellationToken cancellation, bool? highPass = null) => ChangeAsync(pattern, muted, highPass, false, cancellation);
+        CancellationToken cancellation, bool? highPass = null) => ChangeAsync(pattern, muted, highPass, null, cancellation);
 
     internal static Task<QuadSettings> ToggleMuteAsync(CancellationToken cancellation) =>
-        ChangeAsync(null, null, null, true, cancellation);
+        ChangeAsync(null, null, null, HardwareSignal.QuadCastTouchMute, cancellation);
+
+    internal static Task<QuadSettings> CyclePatternAsync(CancellationToken cancellation) =>
+        ChangeAsync(null, null, null, HardwareSignal.QuadCastPattern, cancellation);
+
+    internal static QuadPolarPattern NextPattern(QuadPolarPattern current) => current == QuadPolarPattern.Bidirectional
+        ? QuadPolarPattern.Cardioid : current + 1;
 
     private static async Task<QuadSettings> ChangeAsync(QuadPolarPattern? pattern, bool? muted, bool? highPass,
-        bool toggleMute, CancellationToken cancellation)
+        HardwareSignal? shortcut, CancellationToken cancellation)
     {
         if (pattern is not null and not (>= QuadPolarPattern.Cardioid and <= QuadPolarPattern.Bidirectional))
             throw new ArgumentOutOfRangeException(nameof(pattern));
@@ -69,7 +75,14 @@ internal static class QuadCastController
         {
             var controller = Find() ?? throw new IOException(T("Podłącz kontroler USB QuadCast 2.", "Connect the QuadCast 2 USB microphone."));
             using var stream = controller.Open(FileAccess.ReadWrite);
-            if (toggleMute)
+            if (shortcut == HardwareSignal.QuadCastPattern)
+            {
+                byte? before = await QueryAsync(stream, GetPattern, cancellation);
+                if (before is not <= (byte)QuadPolarPattern.Bidirectional)
+                    throw new IOException(T("Nie można odczytać charakterystyki QuadCast 2.", "The QuadCast 2 polar pattern could not be read."));
+                pattern = NextPattern((QuadPolarPattern)before.Value);
+            }
+            if (shortcut == HardwareSignal.QuadCastTouchMute)
             {
                 bool before = CloudProtocol.Flag(await QueryAsync(stream, GetMute, cancellation)) ?? throw new IOException(
                     T("Nie można odczytać wyciszenia QuadCast 2.", "The QuadCast 2 mute state could not be read."));

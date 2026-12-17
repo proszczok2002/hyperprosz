@@ -34,6 +34,11 @@ internal static class Program
                 WindowShortcutAudit.RunMicrophoneHardware(microphoneFixture);
                 return 0;
             }
+            if (args is ["--pattern-shortcut", string patternFixture])
+            {
+                WindowShortcutAudit.RunMicrophoneHardware(patternFixture, cyclePattern: true);
+                return 0;
+            }
             if (args is ["--update-timer"])
             {
                 UpdateAudit.RunBackgroundTimer();
@@ -216,6 +221,9 @@ internal static class Program
                 "Nowy przenośny INI domyślnie wyłącza Ctrl+Shift+F11");
             Check(!defaults.ToggleMicrophoneShortcut && File.ReadAllText(path).Contains("ToggleMicrophoneShortcut=false", StringComparison.Ordinal),
                 "Nowy skrót QuadCast 2 jest domyślnie wyłączony");
+            Check(defaults.EnabledShortcuts().Count == 0 &&
+                  defaults.MicrophonePatternShortcutKeys.ToString() == "Ctrl+Shift+F8",
+                "Domyślna kombinacja charakterystyki jest zapisana i wymaga włączenia");
             Check(File.ReadAllText(path).Contains("HeadsetVolume=false", StringComparison.Ordinal) &&
                   !Directory.EnumerateFiles(directory, "*.tmp").Any(), "Jawne ustawienie i zapis atomowy w katalogu EXE");
             var lastUpdate = DateTimeOffset.UtcNow.AddDays(-2);
@@ -224,6 +232,10 @@ internal static class Program
                 Language = UiLanguage.English, Theme = AppTheme.Light, StartWithWindows = true,
                 AutomaticUpdates = false, UpdateIntervalMinutes = 30, LastUpdateCheck = lastUpdate,
                 ApplyDeviceChangesImmediately = false, ToggleWindowShortcut = true, ToggleMicrophoneShortcut = true, QuadCastLightsOff = true,
+                CycleMicrophonePatternShortcut = true,
+                WindowShortcutKeys = new(ShortcutModifiers.Alt | ShortcutModifiers.Ctrl, Keys.A),
+                MicrophoneMuteShortcutKeys = new(ShortcutModifiers.Ctrl | ShortcutModifiers.Shift, Keys.F9),
+                MicrophonePatternShortcutKeys = new(ShortcutModifiers.Win | ShortcutModifiers.Shift, Keys.D3),
                 Announcements = preferences.WithEnabled(false)
             };
             selected.Save(path);
@@ -233,7 +245,8 @@ internal static class Program
             Check(!saved.AutomaticUpdates && saved.UpdateIntervalMinutes == 30 && saved.LastUpdateCheck == lastUpdate,
                 "Ponowny odczyt ustawień i czasu sprawdzenia aktualizacji");
             Check(!saved.ApplyDeviceChangesImmediately, "Ręczny tryb stosowania zmian zachowany w przenośnym INI");
-            Check(saved.ToggleWindowShortcut && saved.ToggleMicrophoneShortcut, "Oba skróty zapisane niezależnie w przenośnym INI");
+            Check(saved.EnabledShortcuts().SequenceEqual(selected.EnabledShortcuts()),
+                "Trzy niezależne kombinacje przetrwały zapis w przenośnym INI");
             Check(saved.QuadCastLightsOff, "Wygaszanie zachowane w przenośnym INI");
             Check(!saved.Announcements.Enabled && saved.Announcements.WithEnabled(true).SelectText(batch) == expected,
                 "Przełącznik globalny i ręcznie włączona głośność przetrwały ponowny odczyt");
@@ -246,7 +259,17 @@ internal static class Program
                   "Migracja dawnych wyborów, wyłączenie głośności i zachowany plik źródłowy");
             File.WriteAllLines(path, ["[INTERFACE]", "LANGUAGE=Auto", "THEME=System", "[nvda]", "HeadsetVolume=true", "QuadCastInput=invalid"]);
             var partial = AppSettings.LoadOrCreate(path, legacy);
-            Check(!partial.ToggleWindowShortcut && !partial.ToggleMicrophoneShortcut, "Starszy INI pozostawia oba skróty wyłączone");
+            Check(partial.EnabledShortcuts().Count == 0 && partial.WindowShortcutKeys.ToString() == "Ctrl+Shift+F11" &&
+                  partial.MicrophoneMuteShortcutKeys.ToString() == "Ctrl+Shift+F10",
+                "Starszy INI zachowuje poprzednie kombinacje i domyślne stany włączenia");
+            File.AppendAllLines(path, ["[Shortcuts]", "MicrophonePattern=Shift+Ctrl+F9", "Window=F12"]);
+            var custom = AppSettings.Read(path);
+            Check(custom.MicrophonePatternShortcutKeys.ToString() == "Ctrl+Shift+F9" &&
+                  custom.WindowShortcutKeys == partial.WindowShortcutKeys && KeyboardShortcut.Parse("Ctrl+F12") is null,
+                "Kolejność modyfikatorów jest obojętna, a błędny wpis przywraca domyślną kombinację");
+            var patterns = Enum.GetValues<QuadPolarPattern>();
+            Check(patterns.Select(QuadCastController.NextPattern).SequenceEqual(patterns.Skip(1).Append(patterns[0])),
+                "Skrót charakterystyki przechodzi przez cztery pozycje i wraca do pierwszej");
             Check(!partial.QuadCastLightsOff, "Starszy INI pozostawia fabryczne podświetlenie");
             Check(partial.Language == UiLanguage.System && partial.Theme == AppTheme.System && partial.Announcements.Enabled && partial.ApplyDeviceChangesImmediately &&
                   partial.Announcements.Includes(HardwareSignal.HeadsetVolume) && partial.Announcements.Includes(HardwareSignal.QuadCastInput) &&
@@ -566,8 +589,10 @@ internal static class Program
         Check(!settings.Selection.ApplyDeviceChangesImmediately &&
             Descendants(settings).OfType<CheckBox>().All(box => box.AccessibleName != live.AccessibleName),
             $"Zapis ustawień aplikacji zachowuje tryb ustawiony w głównym oknie, {lang}");
-        var general = pages[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.Cast<Control>()
-            .Where(control => control is ComboBox or CheckBox).ToArray();
+        var generalFields = pages[0].Controls.OfType<FlowLayoutPanel>().Single();
+        var general = generalFields.Controls.Cast<Control>()
+            .SelectMany(control => control is FlowLayoutPanel row ? row.Controls.Cast<Control>() : [control])
+            .Where(control => control is ComboBox or CheckBox or Button).ToArray();
         var updates = Descendants(pages[0]).OfType<GroupBox>().Single();
         var updateControls = Descendants(updates).Where(control => control is CheckBox or ComboBox or Button).ToArray();
         Check(updates.AccessibilityObject.Name == T("Aktualizacje", "Updates") &&
@@ -590,8 +615,9 @@ internal static class Program
             offer.Buttons.Count == 2 && offer.Buttons[0] == yes && yes.Text == T("&Tak", "&Yes") &&
             offer.Buttons[1] == offer.DefaultButton && offer.DefaultButton?.Text == T("&Nie", "&No") && offer.AllowCancel,
             $"Dialog z wersją, opisem zmian i dostępnym wyborem Tak/Nie, {lang}");
-        Check(general.Length == 6 && general.All(HasAccessibleName) &&
-            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 5, 6, 7]),
+        Check(general.Length == 10 && general.All(HasAccessibleName) &&
+            general.Select(control => control.TabIndex).SequenceEqual([1, 3, 4, 0, 1, 0, 1, 0, 1, 11]) &&
+            generalFields.Controls.OfType<FlowLayoutPanel>().Select(row => row.TabIndex).SequenceEqual([5, 7, 9]),
             $"Nazwy i kolejność Tab języka, motywu, autostartu, skrótu i mowy, {lang}");
         var choices = general.OfType<ComboBox>().ToArray();
         Check(choices[0].Items.Cast<string>().SequenceEqual(["Polski", "English", T("Język Windows", "Windows language")]) &&
@@ -615,6 +641,17 @@ internal static class Program
             $"Dostępna opcja sprzętowego wyciszania QuadCast 2, {lang}");
         micShortcut.Checked = true;
         Check(settings.Selection.ToggleMicrophoneShortcut, $"Zapis skrótu mikrofonu, {lang}");
+        var patternShortcut = generalChecks[3];
+        Check(patternShortcut.AccessibilityObject.Name == T("Ctrl+Shift+F8 zmienia charakterystykę QuadCast 2",
+              "Ctrl+Shift+F8 cycles the QuadCast 2 polar pattern") && !patternShortcut.Checked &&
+              patternShortcut.AccessibilityObject.Role == AccessibleRole.CheckButton,
+            $"Dostępna i opcjonalna zmiana charakterystyki, {lang}");
+        patternShortcut.Checked = true;
+        var changeButtons = general.OfType<Button>().Where(button => button.Text == T("Zmień…", "Change…")).ToArray();
+        Check(settings.Selection.CycleMicrophonePatternShortcut && changeButtons.Length == 3 &&
+              changeButtons.Select(button => button.AccessibilityObject.Name).Distinct().Count() == 3 &&
+              changeButtons.All(button => button.TabStop && button.AccessibilityObject.Role == AccessibleRole.PushButton),
+            $"Każdy skrót ma osobny, nazwany przycisk zmiany, {lang}");
         using var offline = new SettingsDialog(settings.Selection, headsetAvailable: false, microphoneAvailable: false);
         Check(Descendants(offline).OfType<TabControl>().Single().TabPages.Count == 1 &&
             offline.Selection.Announcements.Includes(HardwareSignal.HeadsetVolume) == settings.Selection.Announcements.Includes(HardwareSignal.HeadsetVolume),

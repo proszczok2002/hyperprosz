@@ -43,9 +43,13 @@ On creation, the INI imports older choices from `%LOCALAPPDATA%\hyperprosz\komun
 
 Press **Windows+B**, navigate with the arrow keys, and use **Shift+F10** or the context menu key on the hyperprosz icon. Open the hidden-icons list if needed. Enter on the icon opens the main window. Choose **Read device and NVDA status** in the menu to hear the current state. The menu also provides settings, update checking and full exit.
 
-In **Settings… → General**, turn on **Ctrl+Shift+F11 shows and hides the window**. After you save, the shortcut works from other apps and when hyperprosz starts in the notification area. It is off by default. If Windows reports that the keys are already registered, hyperprosz shows a message. JAWS users can leave the option off because JAWS uses these keys to read notification area contents.
+In **Settings… → General**, select the shortcuts you want to use. Each turns on separately and is off by default. Saved shortcuts work from the notification area and in other apps.
 
-In **Settings… → General**, select **Ctrl+Shift+F10 toggles QuadCast 2 mute** to enable the shortcut. It is off by default. It works from the notification area and sends the mute command to the microphone over USB. After the device confirms the change, NVDA says “QuadCast 2 muted on the device” or “QuadCast 2 unmuted on the device”. The app reports an error if the microphone is unavailable. Announcements for the touch mute control have their own setting.
+- **Ctrl+Shift+F8** immediately cycles the QuadCast 2 polar pattern through cardioid, omnidirectional, stereo and bidirectional. NVDA announces the pattern confirmed over USB.
+- **Ctrl+Shift+F10** toggles QuadCast 2 hardware mute over USB. Announcements for the touch mute control have a separate option.
+- **Ctrl+Shift+F11** shows and hides the window. JAWS uses this combination to read the notification area, so you can assign a different one.
+
+Each checkbox has a **Change…** button. Use **Tab** to move between modifiers and the key list, **Space** to select a modifier, and the arrow keys to select a key. **Restore default combination** resets the keys for the selected action. After pressing **OK**, choose **Save** in Settings. If Windows reports a combination is already in use, hyperprosz identifies the affected shortcut.
 
 Tabs follow device availability and return in the original order when devices reconnect. App settings, refresh and status remain available when no supported device is detected.
 

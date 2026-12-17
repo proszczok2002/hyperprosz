@@ -122,14 +122,58 @@ internal static class PostUpdateAudit
                     Log("Akcja dostępności zaznaczyła skrót.");
                     var microphone = Descendants(settings).OfType<CheckBox>().Single(
                         control => control.AccessibleName?.StartsWith("Ctrl+Shift+F10", StringComparison.Ordinal) == true);
-                    var next = Message.Create(shortcut.Handle, 0x0100, (nint)Keys.Tab, 1);
-                    Require(shortcut.PreProcessMessage(ref next) && microphone.Focused && !microphone.Checked,
+                    var editWindow = TabFrom(shortcut) as Button;
+                    Require(editWindow is not null && editWindow.AccessibleName == T("Zmień skrót — pokazywanie okna",
+                        "Change shortcut — showing the window"), "Tab must reach the window shortcut editor.");
+                    Require(TabFrom(editWindow!) == microphone && !microphone.Checked,
                         "Tab must move to the separate hardware mute shortcut.");
                     Log($"Fokus i stan: {microphone.AccessibleName}, odznaczony.");
                     await Task.Delay(700);
                     microphone.AccessibilityObject.DoDefaultAction();
                     Require(settings.Selection.ToggleWindowShortcut && settings.Selection.ToggleMicrophoneShortcut,
                         "Both shortcuts can be enabled independently.");
+                    var editMute = TabFrom(microphone) as Button;
+                    var pattern = TabFrom(editMute!) as CheckBox;
+                    Require(pattern is not null && !pattern.Checked &&
+                        pattern.AccessibleName?.StartsWith("Ctrl+Shift+F8", StringComparison.Ordinal) == true,
+                        "Tab must reach the optional pattern shortcut.");
+                    Log($"Fokus i stan: {pattern!.AccessibleName}, odznaczony.");
+                    await Task.Delay(750);
+                    var editPattern = TabFrom(pattern) as Button;
+                    Require(editPattern?.AccessibleName == T("Zmień skrót — zmianę charakterystyki QuadCast 2",
+                        "Change shortcut — cycling the QuadCast 2 polar pattern"), "Tab must reach the named pattern editor.");
+                    Log($"Fokus: {editPattern!.AccessibleName}.");
+                    await Task.Delay(750);
+                    using var editTimer = new System.Windows.Forms.Timer { Interval = 180 };
+                    editTimer.Tick += async (_, _) =>
+                    {
+                        if (Application.OpenForms.OfType<ShortcutDialog>().SingleOrDefault() is not { Visible: true } editor)
+                            return;
+                        editTimer.Stop();
+                        try
+                        {
+                            var editors = Descendants(editor).OfType<CheckBox>().ToArray();
+                            Require(editors[0].Focused && editors[0].Checked && editors[1].Checked &&
+                                TabFrom(editors[0]) == editors[1] && TabFrom(editors[1]) == editors[2] &&
+                                TabFrom(editors[2]) == editors[3], "Modifiers must be reachable by Tab in a predictable order.");
+                            var keyChoice = TabFrom(editors[3]) as ComboBox;
+                            Require(keyChoice?.AccessibleName == T("Klawisz skrótu", "Shortcut key") &&
+                                (string?)keyChoice.SelectedItem == "F8", "The key list must announce its label and current selection.");
+                            Log($"Fokus i wartość: {keyChoice!.AccessibleName}, F8.");
+                            await Task.Delay(750);
+                            keyChoice.SelectedItem = "F9";
+                            ((Button)editor.AcceptButton!).PerformClick();
+                        }
+                        catch (Exception exception) { failure = exception; editor.Close(); }
+                    };
+                    editTimer.Start();
+                    editPattern.PerformClick();
+                    if (failure is not null)
+                        throw failure;
+                    Require(settings.Selection.MicrophonePatternShortcutKeys.Key == Keys.F9 &&
+                        !settings.Selection.CycleMicrophonePatternShortcut && editPattern.Focused,
+                        "Editing the combination must preserve its optional state and return focus.");
+                    Log("Zmieniono kombinację na Ctrl+Shift+F9 i zachowano fokus na przycisku.");
                     await Task.Delay(500);
                     var save = (Button)settings.AcceptButton!;
                     var cancel = (Button)settings.CancelButton!;
@@ -147,6 +191,13 @@ internal static class PostUpdateAudit
             Require(settings.ShowDialog() == DialogResult.Cancel, "Cancel should close the Settings dialog.");
             if (failure is not null)
                 throw failure;
+
+            Control? TabFrom(Control control)
+            {
+                var key = Message.Create(control.Handle, 0x0100, (nint)Keys.Tab, 1);
+                Require(control.PreProcessMessage(ref key), "Tab was not handled.");
+                return Descendants(control.FindForm()!).SingleOrDefault(item => item.Focused);
+            }
         }
 
         void CheckQuadPanel()

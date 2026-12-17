@@ -7,8 +7,9 @@ internal sealed class SettingsDialog : Form
     private readonly ComboBox language;
     private readonly ComboBox theme;
     private readonly CheckBox startup;
-    private readonly CheckBox windowShortcut;
-    private readonly CheckBox microphoneShortcut;
+    private readonly ShortcutRow windowShortcut;
+    private readonly ShortcutRow microphoneShortcut;
+    private readonly ShortcutRow patternShortcut;
     private readonly CheckBox automatic;
     private readonly CheckBox automaticUpdates;
     private readonly ComboBox updateInterval;
@@ -18,7 +19,8 @@ internal sealed class SettingsDialog : Form
 
     public SettingsDialog(AppSettings settings, bool notifications = false,
         Func<SettingsDialog, Task<ReleaseUpdate?>>? checkUpdate = null, string? windowShortcutProblem = null,
-        string? microphoneShortcutProblem = null, bool headsetAvailable = true, bool microphoneAvailable = true)
+        string? microphoneShortcutProblem = null, bool headsetAvailable = true, bool microphoneAvailable = true,
+        string? patternShortcutProblem = null)
     {
         initial = settings;
         Text = T("Ustawienia hyperprosz", "hyperprosz settings");
@@ -40,26 +42,21 @@ internal sealed class SettingsDialog : Form
         startup = AddCheck(fields, T("Uruchamiaj z &Windows", "Start with &Windows"), settings.StartWithWindows);
         startup.AccessibleDescription = T("Uruchamia aplikację w zasobniku przy logowaniu do Windows.",
             "Starts the app in the notification area when you sign in to Windows.");
-        windowShortcut = AddCheck(fields, T("Ctrl+Shift+F11 pokazuje i chowa &okno", "Ctrl+Shift+F11 shows and &hides the window"),
-            settings.ToggleWindowShortcut);
-        string shortcutDescription = T("Skrót działa w całym Windows. JAWS używa tej samej kombinacji.",
-            "This shortcut works across Windows. JAWS uses the same keys.");
-        windowShortcut.AccessibleDescription = windowShortcutProblem is null
-            ? shortcutDescription : $"{shortcutDescription} {windowShortcutProblem}";
-        if (windowShortcutProblem is not null)
-        {
-            fields.Controls.Add(new Label { Text = windowShortcutProblem, AutoSize = true, MaximumSize = new Size(420, 0) });
-        }
-        microphoneShortcut = AddCheck(fields, T("Ctrl+Shift+F10 przełącza wyciszenie &QuadCast 2",
-            "Ctrl+Shift+F10 toggles QuadCast 2 mu&te"), settings.ToggleMicrophoneShortcut);
-        microphoneShortcut.AccessibleDescription = T(
-            "Skrót działa w tle i przełącza sprzętowe wyciszenie mikrofonu QuadCast 2.",
-            "Works in the background and toggles hardware mute on the QuadCast 2 microphone.");
-        if (microphoneShortcutProblem is not null)
-        {
-            microphoneShortcut.AccessibleDescription += " " + microphoneShortcutProblem;
-            fields.Controls.Add(new Label { Text = microphoneShortcutProblem, AutoSize = true, MaximumSize = new Size(420, 0) });
-        }
+        windowShortcut = AddShortcut(fields, ShortcutAction.Window, settings.WindowShortcutKeys, settings.ToggleWindowShortcut,
+            T("pokazuje i chowa &okno", "shows and &hides the window"),
+            T("pokazywanie okna", "showing the window"),
+            T("Skrót działa w całym Windows. JAWS używa kombinacji Ctrl+Shift+F11.",
+                "This shortcut works across Windows. JAWS uses Ctrl+Shift+F11."), windowShortcutProblem);
+        microphoneShortcut = AddShortcut(fields, ShortcutAction.MicrophoneMute, settings.MicrophoneMuteShortcutKeys,
+            settings.ToggleMicrophoneShortcut, T("przełącza wyciszenie &QuadCast 2", "toggles QuadCast 2 mu&te"),
+            T("wyciszenie QuadCast 2", "muting QuadCast 2"),
+            T("Przełącza sprzętowe wyciszenie mikrofonu QuadCast 2 także w tle.",
+                "Toggles QuadCast 2 hardware mute in the background."), microphoneShortcutProblem);
+        patternShortcut = AddShortcut(fields, ShortcutAction.MicrophonePattern, settings.MicrophonePatternShortcutKeys,
+            settings.CycleMicrophonePatternShortcut, T("zmienia &charakterystykę QuadCast 2", "cycles the QuadCast 2 &polar pattern"),
+            T("zmianę charakterystyki QuadCast 2", "cycling the QuadCast 2 polar pattern"),
+            T("Ustawia następną charakterystykę mikrofonu od razu, także w tle.",
+                "Applies the next polar pattern immediately, including in the background."), patternShortcutProblem);
         automatic = AddCheck(fields, T("Czytaj zmiany &sprzętu przez NVDA", "Read &device changes through NVDA"), settings.Announcements.Enabled);
         var updateFields = new FlowLayoutPanel
         {
@@ -174,13 +171,88 @@ internal sealed class SettingsDialog : Form
         Language = (UiLanguage)language.SelectedIndex,
         Theme = (AppTheme)theme.SelectedIndex,
         StartWithWindows = startup.Checked,
-        ToggleWindowShortcut = windowShortcut.Checked,
-        ToggleMicrophoneShortcut = microphoneShortcut.Checked,
+        ToggleWindowShortcut = windowShortcut.Enabled.Checked,
+        ToggleMicrophoneShortcut = microphoneShortcut.Enabled.Checked,
+        CycleMicrophonePatternShortcut = patternShortcut.Enabled.Checked,
+        WindowShortcutKeys = windowShortcut.Keys,
+        MicrophoneMuteShortcutKeys = microphoneShortcut.Keys,
+        MicrophonePatternShortcutKeys = patternShortcut.Keys,
         AutomaticUpdates = automaticUpdates.Checked,
         UpdateIntervalMinutes = updateIntervals[updateInterval.SelectedIndex],
         Announcements = new(automatic.Checked, Enum.GetValues<HardwareSignal>().Where(signal =>
             boxes.TryGetValue(signal, out var box) ? !box.Checked : !initial.Announcements.Includes(signal)))
     };
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (DialogResult == DialogResult.OK)
+        {
+            var used = new HashSet<KeyboardShortcut>();
+            foreach (var shortcut in new[] { windowShortcut, microphoneShortcut, patternShortcut })
+            {
+                if (!shortcut.Enabled.Checked || used.Add(shortcut.Keys))
+                    continue;
+
+                e.Cancel = true;
+                DialogResult = DialogResult.None;
+                AcceptedUpdate = null;
+                MessageBox.Show(this, T($"Skrót {shortcut.Keys} jest wybrany dla więcej niż jednej włączonej akcji.",
+                    $"The {shortcut.Keys} shortcut is assigned to more than one enabled action."),
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                shortcut.Edit.Focus();
+                break;
+            }
+        }
+        base.OnFormClosing(e);
+    }
+
+    private ShortcutRow AddShortcut(FlowLayoutPanel fields, ShortcutAction action, KeyboardShortcut keys,
+        bool enabled, string label, string name, string description, string? problem)
+    {
+        var line = new FlowLayoutPanel
+        {
+            AutoSize = true, TabStop = false, TabIndex = fields.Controls.Count,
+            WrapContents = false, Margin = Padding.Empty
+        };
+        fields.Controls.Add(line);
+        var check = AddCheck(line, $"{keys} {label}", enabled);
+        var edit = new Button
+        {
+            Text = T("Zmień…", "Change…"), AccessibleName = T($"Zmień skrót — {name}", $"Change shortcut — {name}"),
+            AccessibleRole = AccessibleRole.PushButton, AutoSize = true, TabIndex = 1
+        };
+        line.Controls.Add(edit);
+        var shortcut = new ShortcutRow(check, edit, keys);
+        var error = new Label { Text = problem, AutoSize = true, MaximumSize = new Size(420, 0), Visible = problem is not null };
+        fields.Controls.Add(error);
+        UpdateLabel();
+
+        edit.Click += (_, _) =>
+        {
+            using var dialog = new ShortcutDialog(name, shortcut.Keys, KeyboardShortcut.Default(action), initial.Theme);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+            shortcut.Keys = dialog.Selection;
+            UpdateLabel();
+        };
+        return shortcut;
+
+        void UpdateLabel()
+        {
+            check.Text = $"{shortcut.Keys} {label}";
+            check.AccessibleName = check.Text.Replace("&", "", StringComparison.Ordinal);
+            error.Visible = problem is not null && shortcut.Keys == keys;
+            check.AccessibleDescription = problem is not null && shortcut.Keys == keys ? description + " " + problem : description;
+            edit.AccessibleDescription = T($"Bieżąca kombinacja to {shortcut.Keys}.", $"The current combination is {shortcut.Keys}.");
+        }
+    }
+
+    private sealed class ShortcutRow(CheckBox enabled, Button edit, KeyboardShortcut keys)
+    {
+        internal CheckBox Enabled { get; } = enabled;
+        internal Button Edit { get; } = edit;
+        internal KeyboardShortcut Keys { get; set; } = keys;
+    }
 
     private static FlowLayoutPanel Fields(TabPage page)
     {

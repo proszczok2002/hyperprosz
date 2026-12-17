@@ -7,9 +7,8 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
 {
     private const int CallbackMessage = 0x8000 + 17;
     private const int HotkeyMessage = 0x0312;
-    private const int WindowShortcutId = 1;
-    private const int MicrophoneShortcutId = 2;
-    private const uint ShiftControlNoRepeat = 0x0004 | 0x0002 | 0x4000;
+    private const uint NoRepeat = 0x4000;
+    private const int HotkeyNotRegistered = 1419;
     internal const int HotkeyAlreadyRegistered = 1409;
     private const int Add = 0;
     private const int Delete = 2;
@@ -23,8 +22,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     private readonly ContextMenuStrip menu;
     private readonly System.Windows.Forms.Timer registrationTimer = new() { Interval = 1500 };
     private bool modernCallbacks;
-    private bool windowShortcutRegistered;
-    private bool microphoneShortcutRegistered;
+    private readonly Dictionary<ShortcutAction, KeyboardShortcut> registeredShortcuts = [];
 
     internal TrayIcon(Icon icon, ContextMenuStrip menu)
     {
@@ -39,29 +37,36 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     internal event Action? Activated;
     internal event Action? WindowShortcutPressed;
     internal event Action? MicrophoneShortcutPressed;
+    internal event Action? MicrophonePatternShortcutPressed;
     internal bool IsRegistered { get; private set; }
 
     internal string Tooltip => ProductInfo.Caption;
 
-    internal int? SetWindowShortcut(bool enabled) =>
-        SetShortcut(enabled, WindowShortcutId, Keys.F11, ref windowShortcutRegistered);
-
-    internal int? SetMicrophoneShortcut(bool enabled) =>
-        SetShortcut(enabled, MicrophoneShortcutId, Keys.F10, ref microphoneShortcutRegistered);
-
-    private int? SetShortcut(bool enabled, int id, Keys key, ref bool registered)
+    internal Dictionary<ShortcutAction, int> SetShortcuts(Dictionary<ShortcutAction, KeyboardShortcut> desired)
     {
-        if (registered == enabled)
-            return null;
+        var errors = new Dictionary<ShortcutAction, int>();
+        // Release changed combinations first, including shortcuts swapped between two actions.
+        foreach (var (action, current) in registeredShortcuts.ToArray())
+        {
+            if (desired.TryGetValue(action, out var next) && current == next)
+                continue;
+            int error = UnregisterHotKey(Handle, (int)action) ? 0 : Marshal.GetLastPInvokeError();
+            if (error is 0 or HotkeyNotRegistered)
+                registeredShortcuts.Remove(action);
+            else
+                errors.Add(action, error);
+        }
 
-        bool changed = enabled
-            ? RegisterHotKey(Handle, id, ShiftControlNoRepeat, (uint)key)
-            : UnregisterHotKey(Handle, id);
-        if (!changed)
-            return Marshal.GetLastPInvokeError();
-
-        registered = enabled;
-        return null;
+        foreach (var (action, shortcut) in desired)
+        {
+            if (registeredShortcuts.ContainsKey(action))
+                continue;
+            if (RegisterHotKey(Handle, (int)action, (uint)shortcut.Modifiers | NoRepeat, (uint)shortcut.Key))
+                registeredShortcuts.Add(action, shortcut);
+            else
+                errors.Add(action, Marshal.GetLastPInvokeError());
+        }
+        return errors;
     }
 
     private void RegisterIcon()
@@ -75,14 +80,18 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message message)
     {
-        if (message.Msg == HotkeyMessage && message.WParam == WindowShortcutId && windowShortcutRegistered)
+        if (message.Msg == HotkeyMessage)
         {
-            WindowShortcutPressed?.Invoke();
-            return;
-        }
-        if (message.Msg == HotkeyMessage && message.WParam == MicrophoneShortcutId && microphoneShortcutRegistered)
-        {
-            MicrophoneShortcutPressed?.Invoke();
+            var action = (ShortcutAction)(int)message.WParam;
+            if (registeredShortcuts.TryGetValue(action, out var shortcut) && shortcut.Matches(message.LParam))
+            {
+                switch (action)
+                {
+                    case ShortcutAction.Window: WindowShortcutPressed?.Invoke(); break;
+                    case ShortcutAction.MicrophoneMute: MicrophoneShortcutPressed?.Invoke(); break;
+                    case ShortcutAction.MicrophonePattern: MicrophonePatternShortcutPressed?.Invoke(); break;
+                }
+            }
             return;
         }
         if (message.Msg == TaskbarCreated)
@@ -128,8 +137,7 @@ internal sealed class TrayIcon : NativeWindow, IDisposable
     {
         if (Handle == 0)
             return;
-        _ = SetWindowShortcut(false);
-        _ = SetMicrophoneShortcut(false);
+        _ = SetShortcuts([]);
         menu.Closed -= MenuClosed;
         registrationTimer.Dispose();
         if (IsRegistered)

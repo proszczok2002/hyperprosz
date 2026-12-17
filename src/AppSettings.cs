@@ -16,12 +16,28 @@ internal sealed record AppSettings
     public bool StartWithWindows { get; init; }
     public bool ToggleWindowShortcut { get; init; }
     public bool ToggleMicrophoneShortcut { get; init; }
+    public bool CycleMicrophonePatternShortcut { get; init; }
+    public KeyboardShortcut WindowShortcutKeys { get; init; } = KeyboardShortcut.Default(ShortcutAction.Window);
+    public KeyboardShortcut MicrophoneMuteShortcutKeys { get; init; } = KeyboardShortcut.Default(ShortcutAction.MicrophoneMute);
+    public KeyboardShortcut MicrophonePatternShortcutKeys { get; init; } = KeyboardShortcut.Default(ShortcutAction.MicrophonePattern);
     public bool ApplyDeviceChangesImmediately { get; init; } = true;
     public bool QuadCastLightsOff { get; init; }
     public AnnouncementPreferences Announcements { get; init; } = new();
     public bool AutomaticUpdates { get; init; } = true;
     public int UpdateIntervalMinutes { get; init; } = DefaultUpdateIntervalMinutes;
     public DateTimeOffset? LastUpdateCheck { get; init; }
+
+    internal Dictionary<ShortcutAction, KeyboardShortcut> EnabledShortcuts()
+    {
+        var shortcuts = new Dictionary<ShortcutAction, KeyboardShortcut>();
+        if (ToggleWindowShortcut)
+            shortcuts.Add(ShortcutAction.Window, WindowShortcutKeys);
+        if (ToggleMicrophoneShortcut)
+            shortcuts.Add(ShortcutAction.MicrophoneMute, MicrophoneMuteShortcutKeys);
+        if (CycleMicrophonePatternShortcut)
+            shortcuts.Add(ShortcutAction.MicrophonePattern, MicrophonePatternShortcutKeys);
+        return shortcuts;
+    }
 
     public TimeSpan TimeUntilNextUpdateCheck(DateTimeOffset now, DateTimeOffset? lastAttempt = null)
     {
@@ -84,6 +100,10 @@ internal sealed record AppSettings
             StartWithWindows = Flag("Interface.StartWithWindows", false),
             ToggleWindowShortcut = Flag("Interface.ToggleWindowShortcut", false),
             ToggleMicrophoneShortcut = Flag("Interface.ToggleMicrophoneShortcut", false),
+            CycleMicrophonePatternShortcut = Flag("Interface.CycleMicrophonePatternShortcut", false),
+            WindowShortcutKeys = Shortcut(ShortcutAction.Window),
+            MicrophoneMuteShortcutKeys = Shortcut(ShortcutAction.MicrophoneMute),
+            MicrophonePatternShortcutKeys = Shortcut(ShortcutAction.MicrophonePattern),
             ApplyDeviceChangesImmediately = Flag("Devices.ApplyChangesImmediately", true),
             QuadCastLightsOff = Flag("Devices.QuadCastLightsOff", false),
             AutomaticUpdates = Flag("Updates.Automatic", true),
@@ -97,6 +117,8 @@ internal sealed record AppSettings
 
         string? Value(string key) => values.GetValueOrDefault(key);
         bool Flag(string key, bool fallback) => bool.TryParse(Value(key), out bool value) ? value : fallback;
+        KeyboardShortcut Shortcut(ShortcutAction action) =>
+            KeyboardShortcut.Parse(Value($"Shortcuts.{action}")) ?? KeyboardShortcut.Default(action);
     }
 
     private static int ReadUpdateInterval(string? minutes, string? legacyDays)
@@ -125,6 +147,12 @@ internal sealed record AppSettings
             $"StartWithWindows={Flag(StartWithWindows)}",
             $"ToggleWindowShortcut={Flag(ToggleWindowShortcut)}",
             $"ToggleMicrophoneShortcut={Flag(ToggleMicrophoneShortcut)}",
+            $"CycleMicrophonePatternShortcut={Flag(CycleMicrophonePatternShortcut)}",
+            "",
+            "[Shortcuts]",
+            $"Window={WindowShortcutKeys}",
+            $"MicrophoneMute={MicrophoneMuteShortcutKeys}",
+            $"MicrophonePattern={MicrophonePatternShortcutKeys}",
             "",
             "[Devices]",
             $"ApplyChangesImmediately={Flag(ApplyDeviceChangesImmediately)}",

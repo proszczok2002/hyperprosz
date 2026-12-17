@@ -25,9 +25,8 @@ internal sealed partial class MainForm
     private bool trayFocused;
     private int trayFocusRevision;
     private bool exiting;
-    private int? windowShortcutError;
-    private int? microphoneShortcutError;
-    private bool togglingMicrophone;
+    private Dictionary<ShortcutAction, int> shortcutErrors = [];
+    private bool changingMicrophoneShortcut;
 
     private void CreateTray()
     {
@@ -59,38 +58,39 @@ internal sealed partial class MainForm
         tray = new TrayIcon(Icon ?? SystemIcons.Application, trayMenu);
         tray.Activated += RevealWindow;
         tray.WindowShortcutPressed += ToggleWindowFromShortcut;
-        tray.MicrophoneShortcutPressed += async () => await ToggleMicrophoneFromShortcutAsync();
+        tray.MicrophoneShortcutPressed += async () => await ChangeMicrophoneFromShortcutAsync(cyclePattern: false);
+        tray.MicrophonePatternShortcutPressed += async () => await ChangeMicrophoneFromShortcutAsync(cyclePattern: true);
         UpdateShortcuts();
         var cancellation = closing.Token;
         trayFocusDelay.Tick += async (_, _) => await ReadTrayFocusAsync();
         trayFocus = new(focused => Post(() => SetTrayFocus(focused), cancellation));
     }
 
-    private void UpdateShortcuts()
-    {
-        windowShortcutError = tray?.SetWindowShortcut(settings.ToggleWindowShortcut);
-        microphoneShortcutError = tray?.SetMicrophoneShortcut(settings.ToggleMicrophoneShortcut);
-    }
+    private void UpdateShortcuts() => shortcutErrors = tray?.SetShortcuts(settings.EnabledShortcuts()) ?? [];
 
-    private string? WindowShortcutProblem => ShortcutProblem("Ctrl+Shift+F11", windowShortcutError);
-    private string? MicrophoneShortcutProblem => ShortcutProblem("Ctrl+Shift+F10", microphoneShortcutError);
+    private string? WindowShortcutProblem => ShortcutProblem(settings.WindowShortcutKeys, ShortcutAction.Window);
+    private string? MicrophoneShortcutProblem => ShortcutProblem(settings.MicrophoneMuteShortcutKeys, ShortcutAction.MicrophoneMute);
+    private string? PatternShortcutProblem => ShortcutProblem(settings.MicrophonePatternShortcutKeys, ShortcutAction.MicrophonePattern);
 
-    private static string? ShortcutProblem(string keys, int? error) => error switch
+    private string? ShortcutProblem(KeyboardShortcut keys, ShortcutAction action) =>
+        shortcutErrors.TryGetValue(action, out int error) ? DescribeShortcutProblem(keys, error) : null;
+
+    private static string DescribeShortcutProblem(KeyboardShortcut keys, int error) => error switch
     {
-        null => null,
         TrayIcon.HotkeyAlreadyRegistered => T(
             $"{keys} jest już zarejestrowany w Windows. Skrót hyperprosz jest nieaktywny.",
             $"{keys} is already registered in Windows. The hyperprosz shortcut is inactive."),
-        int code => T($"Nie udało się zmienić rejestracji {keys}. Kod Windows: {code}.",
-            $"Could not change the registration of {keys}. Windows error: {code}.")
+        _ => T($"Nie udało się zmienić rejestracji {keys}. Kod Windows: {error}.",
+            $"Could not change the registration of {keys}. Windows error: {error}.")
     };
 
-    private async Task ToggleMicrophoneFromShortcutAsync()
+    private async Task ChangeMicrophoneFromShortcutAsync(bool cyclePattern)
     {
-        if (!settings.ToggleMicrophoneShortcut || !startHardware || togglingMicrophone || monitoringDisposed || handingOffUpdate)
+        if (!(cyclePattern ? settings.CycleMicrophonePatternShortcut : settings.ToggleMicrophoneShortcut) ||
+            !startHardware || changingMicrophoneShortcut || monitoringDisposed || handingOffUpdate)
             return;
 
-        togglingMicrophone = true;
+        changingMicrophoneShortcut = true;
         quadWrites++;
         var cancellation = closing.Token;
         try
@@ -99,18 +99,22 @@ internal sealed partial class MainForm
             bool failed = false;
             try
             {
-                var state = await Task.Run(() => QuadCastController.ToggleMuteAsync(cancellation), cancellation);
+                var state = await Task.Run(() => cyclePattern
+                    ? QuadCastController.CyclePatternAsync(cancellation) : QuadCastController.ToggleMuteAsync(cancellation), cancellation);
                 if (cancellation.IsCancellationRequested)
                     return;
                 DisplayQuadSettings(state);
                 UpdateQuadAnnouncements(state, announce: false);
-                message = HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, state.Muted == true ? 1 : 0).Text;
+                message = cyclePattern
+                    ? HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)state.Pattern!.Value).Text
+                    : HardwareNotifications.Describe(HardwareSignal.QuadCastTouchMute, state.Muted == true ? 1 : 0).Text;
             }
             catch (Exception error) when (DeviceError(error))
             {
                 failed = true;
-                message = T($"Nie udało się przełączyć wyciszenia QuadCast 2. {error.Message}",
-                    $"Could not toggle QuadCast 2 mute. {error.Message}");
+                message = (cyclePattern
+                    ? T("Nie udało się zmienić charakterystyki QuadCast 2.", "Could not change the QuadCast 2 polar pattern.")
+                    : T("Nie udało się przełączyć wyciszenia QuadCast 2.", "Could not toggle QuadCast 2 mute.")) + $" {error.Message}";
             }
             if (cancellation.IsCancellationRequested)
                 return;
@@ -131,7 +135,7 @@ internal sealed partial class MainForm
         finally
         {
             quadWrites--;
-            togglingMicrophone = false;
+            changingMicrophoneShortcut = false;
         }
     }
 

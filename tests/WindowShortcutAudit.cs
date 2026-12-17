@@ -46,6 +46,44 @@ internal static class WindowShortcutAudit
                 "Disabling Ctrl+Shift+F10 must stop dispatch and save the setting.");
             Console.WriteLine("OK  Skrót QuadCast 2 ma osobną rejestrację, akcję i preferencję.");
 
+            int patternActivations = 0;
+            tray.MicrophonePatternShortcutPressed += () => patternActivations++;
+            var defaultPattern = KeyboardShortcut.Default(ShortcutAction.MicrophonePattern);
+            PressPattern(defaultPattern);
+            Require(patternActivations == 0, "The pattern shortcut must be off by default.");
+            var patternSettings = form.Settings with { CycleMicrophonePatternShortcut = true };
+            save.Invoke(form, [patternSettings, null, false]);
+            PressPattern(defaultPattern);
+            Require(patternActivations == 1 && !form.Visible, "Ctrl+Shift+F8 must dispatch only the pattern action.");
+            const ShortcutModifiers customModifiers = ShortcutModifiers.Ctrl | ShortcutModifiers.Shift | ShortcutModifiers.Alt;
+            var customKey = KeyboardShortcut.KeyChoices.FirstOrDefault(key =>
+                key is >= Keys.F13 and <= Keys.F24 && RegisterHotKey(0, CompetitorId, (uint)customModifiers, (uint)key));
+            Require(customKey != Keys.None && UnregisterHotKey(0, CompetitorId), "Could not reserve and release an alternative shortcut.");
+            var alternative = new KeyboardShortcut(customModifiers, customKey);
+            var custom = patternSettings with { MicrophonePatternShortcutKeys = alternative };
+            save.Invoke(form, [custom, null, false]);
+            PressPattern(defaultPattern);
+            PressPattern(alternative);
+            Require(patternActivations == 2 && AppSettings.Read(config).MicrophonePatternShortcutKeys == alternative,
+                "Only the new combination must dispatch after saving.");
+            Require(RegisterHotKey(0, CompetitorId, ShiftControl, (uint)Keys.F8), "The old Ctrl+Shift+F8 registration was not released.");
+            try
+            {
+                save.Invoke(form, [patternSettings, null, false]);
+                var problem = (string?)typeof(MainForm).GetProperty("PatternShortcutProblem", InstancePrivate)!.GetValue(form);
+                PressPattern(defaultPattern);
+                PressPattern(alternative);
+                Require(problem?.Contains("Ctrl+Shift+F8 is already registered", StringComparison.Ordinal) == true &&
+                    patternActivations == 2, "A reserved combination must report the affected shortcut and stay inactive.");
+            }
+            finally { Require(UnregisterHotKey(0, CompetitorId), "Could not release the reserved F8."); }
+            save.Invoke(form, [form.Settings with { CycleMicrophonePatternShortcut = false }, null, false]);
+            Console.WriteLine($"OK  F8 zarejestrowano. Zmiana na {alternative} zwolniła F8, a zajęte F8 zostało zgłoszone.");
+
+            void PressPattern(KeyboardShortcut keys) =>
+                _ = SendMessage(tray.Handle, HotkeyMessage, (nint)ShortcutAction.MicrophonePattern,
+                    (nint)(((uint)keys.Key << 16) | (uint)keys.Modifiers));
+
             bool reserved = RegisterHotKey(0, CompetitorId, ShiftControl, (uint)Keys.F11);
             int reservationError = Marshal.GetLastPInvokeError();
             Require(reserved || reservationError == TrayIcon.HotkeyAlreadyRegistered,
@@ -129,12 +167,16 @@ internal static class WindowShortcutAudit
         Console.WriteLine("OK  Ukryty start odczytuje zapisany skrót, a zakończenie zwalnia rejestrację.");
     }
 
-    internal static void RunMicrophoneHardware(string config)
+    internal static void RunMicrophoneHardware(string config, bool cyclePattern = false)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         UiText.SetLanguage(UiLanguage.Polish);
-        var preferences = new AppSettings { AutomaticUpdates = false, ToggleMicrophoneShortcut = true };
+        var preferences = new AppSettings
+        {
+            AutomaticUpdates = false, ToggleMicrophoneShortcut = !cyclePattern, CycleMicrophonePatternShortcut = cyclePattern,
+            ApplyDeviceChangesImmediately = false
+        };
         preferences.Save(config);
         using var form = new MainForm(settings: preferences, settingsPath: config);
         using var context = new ApplicationContext();
@@ -149,9 +191,38 @@ internal static class WindowShortcutAudit
                 var before = await QuadCastController.ReadAsync(token);
                 var windows = WindowsAudio.Read(WindowsAudio.QuadCastName).Capture
                     ?? throw new IOException("Windows did not report a QuadCast 2 capture endpoint.");
-                var problem = (string?)typeof(MainForm).GetProperty("MicrophoneShortcutProblem", InstancePrivate)!.GetValue(form);
-                Require(problem is null, problem ?? "Ctrl+Shift+F10 registration failed.");
+                var problem = (string?)typeof(MainForm).GetProperty(cyclePattern ? "PatternShortcutProblem" :
+                    "MicrophoneShortcutProblem", InstancePrivate)!.GetValue(form);
+                Require(problem is null, problem ?? "Microphone shortcut registration failed.");
                 var tray = (TrayIcon)typeof(MainForm).GetField("tray", InstancePrivate)!.GetValue(form)!;
+                if (cyclePattern)
+                {
+                    if (before.Muted != true)
+                    {
+                        Console.WriteLine("Pominięto zmianę charakterystyki na aktywnym mikrofonie.");
+                        return;
+                    }
+                    var original = before.Pattern ?? throw new IOException("QuadCast 2 did not report the original pattern.");
+                    var expected = QuadCastController.NextPattern(original);
+                    try
+                    {
+                        _ = SendMessage(tray.Handle, HotkeyMessage, (nint)ShortcutAction.MicrophonePattern,
+                            (nint)(((uint)Keys.F8 << 16) | ShiftControl));
+                        await WaitForSpeechAsync(HardwareNotifications.Describe(HardwareSignal.QuadCastPattern, (int)expected).Text);
+                        Require(await QuadCastController.ReadAsync(token) == (before with { Pattern = expected }) &&
+                            WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windows && !form.Visible,
+                            "The pattern shortcut must change only the hardware pattern while the main window stays hidden.");
+                        Console.WriteLine($"OK  Z zasobnika i w trybie ręcznego zapisu. USB i NVDA potwierdziły {original} → {expected}.");
+                    }
+                    finally
+                    {
+                        using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        Require((await QuadCastController.ChangeAsync(original, null, restore.Token)).Pattern == original,
+                            "Could not restore the original polar pattern.");
+                        Console.WriteLine($"OK  Przywrócono {original}. Wyciszenie mikrofonu i wejście Windows bez zmian.");
+                    }
+                    return;
+                }
                 if (before.Muted != false)
                 {
                     Require(before.Muted == true, "QuadCast 2 did not confirm the starting hardware state.");
@@ -177,14 +248,19 @@ internal static class WindowShortcutAudit
                 async Task PressAndReadAsync(bool muted, string expected)
                 {
                     _ = SendMessage(tray.Handle, HotkeyMessage, 2, (nint)(((uint)Keys.F10 << 16) | ShiftControl));
-                    while (form.LastHardwareMessage != expected || form.LastHardwareSpeechStatus is null)
-                        await Task.Delay(25, token);
-                    Require(form.LastHardwareSpeechStatus == 0, "NVDA did not accept the microphone confirmation.");
+                    await WaitForSpeechAsync(expected);
                     Require((await QuadCastController.ReadAsync(token)).Muted == muted && !form.Visible,
                         "The shortcut must toggle hardware mute in the tray.");
                     Require(WindowsAudio.Read(WindowsAudio.QuadCastName).Capture == windows,
                         "Windows input settings changed.");
                     Console.WriteLine($"OK  {expected} Potwierdzenie USB i NVDA, odczyt wejścia Windows bez zmian.");
+                }
+
+                async Task WaitForSpeechAsync(string expected)
+                {
+                    while (form.LastHardwareMessage != expected || form.LastHardwareSpeechStatus is null)
+                        await Task.Delay(25, token);
+                    Require(form.LastHardwareSpeechStatus == 0, "NVDA did not accept the microphone confirmation.");
                 }
             }
             catch (Exception error) { failure = error; }
